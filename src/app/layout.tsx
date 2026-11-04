@@ -5,6 +5,7 @@ import { Header } from "@/components/shared/Header";
 import { Footer } from "@/components/shared/Footer";
 import { ReactQueryProvider } from "@/components/shared/ReactQueryProvider";
 import { MSWProvider } from "@/components/shared/MSWProvider";
+import { AuthProvider } from "@/components/shared/AuthProvider";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -19,9 +20,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className={`${inter.className} min-h-screen flex flex-col bg-slate-50 text-slate-900`}>
         <MSWProvider>
           <ReactQueryProvider>
-            <Header />
-            <main className="flex-1 container mx-auto px-4 py-6">{children}</main>
-            <Footer />
+            <AuthProvider>
+              <Header />
+              <main className="flex-1 container mx-auto px-4 py-6">{children}</main>
+              <Footer />
+            </AuthProvider>
           </ReactQueryProvider>
         </MSWProvider>
       </body>

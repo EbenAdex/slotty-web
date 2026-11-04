@@ -1,5 +1,5 @@
 import { http, HttpResponse } from "msw";
-import { Event } from "@/types";
+import { Event, User } from "@/types";
 
 export const MOCK_EVENTS: Event[] = [
   {
@@ -56,7 +56,7 @@ export const MOCK_EVENTS: Event[] = [
 ];
 
 export const handlers = [
-  http.get("*/api/v1/events", ({ request }) => {
+  http.get("/api/v1/events", ({ request }) => {
     const url = new URL(request.url);
     const search = url.searchParams.get("search")?.toLowerCase();
     const category = url.searchParams.get("category");
@@ -75,7 +75,7 @@ export const handlers = [
     return HttpResponse.json({ success: true, data: filtered });
   }),
 
-  http.get("*/api/v1/events/:slug", ({ params }) => {
+  http.get("/api/v1/events/:slug", ({ params }) => {
     const { slug } = params;
     const event = MOCK_EVENTS.find((e) => e.slug === slug);
 
@@ -87,4 +87,52 @@ export const handlers = [
 
     return HttpResponse.json({ success: true, data: event });
   }),
+
+
+  // Add to handlers array in src/mocks/handlers.ts
+
+http.post("/api/v1/auth/request-otp", async ({ request }) => {
+  const body = (await request.json()) as { identifier: string };
+
+  if (!body.identifier) {
+    return new HttpResponse(
+      JSON.stringify({ success: false, message: "Email or phone number is required." }),
+      { status: 400 }
+    );
+  }
+
+  return HttpResponse.json({
+    success: true,
+    message: "OTP sent successfully. Use code 123456 for testing.",
+  });
+}),
+
+http.post("/api/v1/auth/verify-otp", async ({ request }) => {
+  const body = (await request.json()) as { identifier: string; code: string };
+
+  if (body.code !== "123456") {
+    return new HttpResponse(
+      JSON.stringify({ success: false, message: "Invalid or expired verification code." }),
+      { status: 400 }
+    );
+  }
+
+  const mockUser: User = {
+    id: "usr-" + Math.random().toString(36).substring(2, 9),
+    email: body.identifier.includes("@") ? body.identifier : "user@slotty.africa",
+    fullName: "Slotty Attendee",
+    phoneNumber: !body.identifier.includes("@") ? body.identifier : "+2348012345678",
+    role: "ATTENDEE",
+    createdAt: new Date().toISOString(),
+  };
+
+  return HttpResponse.json({
+    success: true,
+    data: {
+      user: mockUser,
+      token: "mock-jwt-token-" + Date.now(),
+    },
+  });
+}),
+
 ];

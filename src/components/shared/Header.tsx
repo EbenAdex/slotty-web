@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Ticket, PlusCircle, User, LogOut } from "lucide-react";
+import { Ticket, PlusCircle, User, LogOut, LayoutDashboard } from "lucide-react";
 import { useAuth } from "@/components/shared/AuthProvider";
 
 export function Header() {
@@ -23,7 +23,13 @@ export function Header() {
             <PlusCircle className="h-4 w-4" />
             <span>Host an Event</span>
           </Link>
-
+<Link
+  href="/dashboard"
+  className="hidden sm:flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-emerald-600 transition-colors"
+>
+  <LayoutDashboard className="h-4 w-4" />
+  <span>Dashboard</span>
+</Link>
           <Link
             href="/tickets"
             className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"

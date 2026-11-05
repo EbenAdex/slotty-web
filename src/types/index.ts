@@ -74,3 +74,19 @@ export interface Order {
   status: "PENDING" | "CONFIRMED" | "FAILED";
   createdAt: string;
 }
+
+export interface DigitalTicket {
+  id: string;
+  orderReference: string;
+  eventId: string;
+  eventTitle: string;
+  eventBanner: string;
+  tierName: string;
+  attendeeName: string;
+  attendeeEmail: string;
+  qrCodeData: string;
+  startDate: string;
+  venue: string;
+  status: "VALID" | "USED" | "CANCELLED";
+  purchasedAt: string;
+}

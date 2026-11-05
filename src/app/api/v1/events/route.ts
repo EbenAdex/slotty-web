@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { MOCK_EVENTS } from "@/mocks/handlers";
+import { MOCK_EVENTS } from "@/lib/eventsStore";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);

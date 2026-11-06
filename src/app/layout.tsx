@@ -6,6 +6,7 @@ import { Footer } from "@/components/shared/Footer";
 import { ReactQueryProvider } from "@/components/shared/ReactQueryProvider";
 import { MSWProvider } from "@/components/shared/MSWProvider";
 import { AuthProvider } from "@/components/shared/AuthProvider";
+import { NDPACookieBanner } from "@/components/shared/NDPACookieBanner";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -24,6 +25,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <Header />
               <main className="flex-1 container mx-auto px-4 py-6">{children}</main>
               <Footer />
+              <NDPACookieBanner />
             </AuthProvider>
           </ReactQueryProvider>
         </MSWProvider>

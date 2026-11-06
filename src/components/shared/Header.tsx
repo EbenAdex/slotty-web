@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Ticket, PlusCircle, User, LogOut, LayoutDashboard, Menu, X } from "lucide-react";
 import { useAuth } from "@/components/shared/AuthProvider";
+import { QrCode } from "lucide-react";
 
 export function Header() {
   const { user, logout } = useAuth();
@@ -47,6 +48,14 @@ export function Header() {
             <Ticket className="h-4 w-4" />
             <span>My Tickets</span>
           </Link>
+
+          <Link
+  href="/scanner"
+  className="flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-emerald-600 transition-colors"
+>
+  <QrCode className="h-4 w-4" />
+  <span>Gate Scanner</span>
+</Link>
 
           {user ? (
             <div className="flex items-center gap-3 pl-2 border-l border-slate-200">

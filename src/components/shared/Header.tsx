@@ -12,6 +12,7 @@ import {
   UserCheck,
   Menu,
   X,
+  Landmark
 } from "lucide-react";
 import { useAuth } from "@/components/shared/AuthProvider";
 
@@ -73,6 +74,14 @@ export function Header() {
             <QrCode className="h-4 w-4" />
             <span>Gate Scanner</span>
           </Link>
+
+          <Link
+  href="/dashboard/payouts"
+  className="flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-emerald-600 transition-colors"
+>
+  <Landmark className="h-4 w-4" />
+  <span>Payouts</span>
+</Link>
 
           {user ? (
             <div className="flex items-center gap-3 pl-2 border-l border-slate-200">
@@ -170,6 +179,8 @@ export function Header() {
             <QrCode className="h-4 w-4 text-emerald-600" />
             <span>Gate Scanner</span>
           </Link>
+           
+           
 
           {user ? (
             <div className="pt-2 flex items-center justify-between">

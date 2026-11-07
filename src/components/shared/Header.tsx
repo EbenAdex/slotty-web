@@ -2,9 +2,18 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Ticket, PlusCircle, User, LogOut, LayoutDashboard, Menu, X } from "lucide-react";
+import {
+  Ticket,
+  PlusCircle,
+  User,
+  LogOut,
+  LayoutDashboard,
+  QrCode,
+  UserCheck,
+  Menu,
+  X,
+} from "lucide-react";
 import { useAuth } from "@/components/shared/AuthProvider";
-import { QrCode } from "lucide-react";
 
 export function Header() {
   const { user, logout } = useAuth();
@@ -50,12 +59,20 @@ export function Header() {
           </Link>
 
           <Link
-  href="/scanner"
-  className="flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-emerald-600 transition-colors"
->
-  <QrCode className="h-4 w-4" />
-  <span>Gate Scanner</span>
-</Link>
+            href="/profile"
+            className="flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-emerald-600 transition-colors"
+          >
+            <UserCheck className="h-4 w-4" />
+            <span>Profile & Receipts</span>
+          </Link>
+
+          <Link
+            href="/scanner"
+            className="flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-emerald-600 transition-colors"
+          >
+            <QrCode className="h-4 w-4" />
+            <span>Gate Scanner</span>
+          </Link>
 
           {user ? (
             <div className="flex items-center gap-3 pl-2 border-l border-slate-200">
@@ -134,6 +151,24 @@ export function Header() {
           >
             <Ticket className="h-4 w-4 text-emerald-600" />
             <span>My Tickets</span>
+          </Link>
+
+          <Link
+            href="/profile"
+            onClick={() => setMobileMenuOpen(false)}
+            className="flex items-center gap-2.5 text-sm font-semibold text-slate-700 py-2 border-b border-slate-50"
+          >
+            <UserCheck className="h-4 w-4 text-emerald-600" />
+            <span>Profile & Receipts</span>
+          </Link>
+
+          <Link
+            href="/scanner"
+            onClick={() => setMobileMenuOpen(false)}
+            className="flex items-center gap-2.5 text-sm font-semibold text-slate-700 py-2 border-b border-slate-50"
+          >
+            <QrCode className="h-4 w-4 text-emerald-600" />
+            <span>Gate Scanner</span>
           </Link>
 
           {user ? (

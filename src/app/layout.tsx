@@ -10,9 +10,10 @@ import { NDPACookieBanner } from "@/components/shared/NDPACookieBanner";
 
 const inter = Inter({ subsets: ["latin"] });
 
-export const metadata: Metadata = {
-  title: "Slotty - Discover & Book Events in Nigeria",
-  description: "Self-service event ticketing platform for African event organizers and attendees.",
+export const metadata = {
+  title: "Slotty | Live Event Discovery & Digital Ticketing",
+  description: "Self-service event ticketing platform for Africa.",
+  manifest: "/manifest.json",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

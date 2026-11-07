@@ -1,29 +1,75 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { CheckCircle2, XCircle, AlertTriangle, QrCode, Search, Volume2, VolumeX, ShieldCheck, RefreshCw } from "lucide-react";
+import { CheckCircle2, XCircle, AlertTriangle, QrCode, Search, Volume2, VolumeX, ShieldCheck, RefreshCw, Wifi, WifiOff, CloudUpload } from "lucide-react";
 import { ExtendedDigitalTicket } from "@/lib/ticketsStore";
+import {
+  cacheTicketsLocally,
+  getCachedTickets,
+  getQueuedCheckins,
+  queueOfflineCheckin,
+  syncQueuedCheckins,
+} from "@/lib/offlineScannerStore";
 
 type ScanResultState = {
-  type: "SUCCESS" | "DUPLICATE" | "INVALID" | "WRONG_EVENT" | null;
+  type: "SUCCESS" | "DUPLICATE" | "INVALID" | "WRONG_EVENT" | "OFFLINE_QUEUED" | null;
   message: string;
   ticket?: ExtendedDigitalTicket;
+  isOfflineMode?: boolean;
 };
 
 export function GateScanner() {
   const [inputCode, setInputCode] = useState("");
   const [isVerifying, setIsVerifying] = useState(false);
   const [audioEnabled, setAudioEnabled] = useState(true);
+  const [isOnline, setIsOnline] = useState(true);
+  const [queuedCount, setQueuedCount] = useState(0);
+  const [isSyncingQueue, setIsSyncingQueue] = useState(false);
   const [scanResult, setScanResult] = useState<ScanResultState>({ type: null, message: "" });
   const [stats, setStats] = useState({ checkedIn: 1, total: 2 });
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Focus input automatically for handheld hardware scanners
+  useEffect(() => {
+    // Initial cache sync and network listener setup
+    cacheTicketsLocally();
+    setQueuedCount(getQueuedCheckins().length);
+
+    if (typeof window !== "undefined") {
+      setIsOnline(navigator.onLine);
+
+      const handleOnline = async () => {
+        setIsOnline(true);
+        setIsSyncingQueue(true);
+        const { syncedCount } = await syncQueuedCheckins();
+        setQueuedCount(getQueuedCheckins().length);
+        setIsSyncingQueue(false);
+        if (syncedCount > 0) {
+          setScanResult({
+            type: "SUCCESS",
+            message: `ONLINE: Synced ${syncedCount} offline scan(s) to server!`,
+          });
+        }
+      };
+
+      const handleOffline = () => {
+        setIsOnline(false);
+      };
+
+      window.addEventListener("online", handleOnline);
+      window.addEventListener("offline", handleOffline);
+
+      return () => {
+        window.removeEventListener("online", handleOnline);
+        window.removeEventListener("offline", handleOffline);
+      };
+    }
+  }, []);
+
   useEffect(() => {
     inputRef.current?.focus();
   }, [scanResult]);
 
-  // Synthetic Audio Beeper using Web Audio API (No external sound files required)
+  // Synthetic Audio Beeper using Web Audio API
   const playSound = (isSuccess: boolean) => {
     if (!audioEnabled) return;
     try {
@@ -36,35 +82,95 @@ export function GateScanner() {
 
       if (isSuccess) {
         osc.type = "sine";
-        osc.frequency.setValueAtTime(880, audioCtx.currentTime); // High pitch A5
-        osc.frequency.exponentialRampToValueAtTime(1760, audioCtx.currentTime + 0.15); // A6
+        osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(1760, audioCtx.currentTime + 0.15);
         gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
         gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
         osc.start();
         osc.stop(audioCtx.currentTime + 0.2);
       } else {
         osc.type = "sawtooth";
-        osc.frequency.setValueAtTime(220, audioCtx.currentTime); // Low pitch A3
-        osc.frequency.setValueAtTime(110, audioCtx.currentTime + 0.1); // A2
+        osc.frequency.setValueAtTime(220, audioCtx.currentTime);
+        osc.frequency.setValueAtTime(110, audioCtx.currentTime + 0.1);
         gain.gain.setValueAtTime(0.4, audioCtx.currentTime);
         gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.35);
         osc.start();
         osc.stop(audioCtx.currentTime + 0.35);
       }
     } catch {
-      // AudioContext fallback ignored if blocked by browser policy
+      // Browser autoplay policy fallback
+    }
+  };
+
+  const handleManualSync = async () => {
+    if (!isOnline || isSyncingQueue) return;
+    setIsSyncingQueue(true);
+    const { syncedCount } = await syncQueuedCheckins();
+    setQueuedCount(getQueuedCheckins().length);
+    setIsSyncingQueue(false);
+    if (syncedCount > 0) {
+      setScanResult({
+        type: "SUCCESS",
+        message: `Synced ${syncedCount} queued record(s) with cloud database.`,
+      });
     }
   };
 
   const verifyCode = async (codeToVerify: string) => {
     if (!codeToVerify.trim() || isVerifying) return;
     setIsVerifying(true);
+    const cleanCode = codeToVerify.trim();
 
+    // OFFLINE MODE VERIFICATION
+    if (!navigator.onLine) {
+      const cached = getCachedTickets();
+      const ticket = cached.find(
+        (t) =>
+          t.qrCodeData === cleanCode ||
+          t.id.toLowerCase() === cleanCode.toLowerCase() ||
+          t.orderReference.toLowerCase() === cleanCode.toLowerCase()
+      );
+
+      if (!ticket) {
+        playSound(false);
+        setScanResult({
+          type: "INVALID",
+          message: "OFFLINE: Ticket not found in local event manifest.",
+          isOfflineMode: true,
+        });
+      } else if (ticket.status === "USED") {
+        playSound(false);
+        setScanResult({
+          type: "DUPLICATE",
+          message: `OFFLINE WARNING: ALREADY SCANNED at ${
+            ticket.checkedInAt ? new Date(ticket.checkedInAt).toLocaleTimeString() : "earlier"
+          }`,
+          ticket,
+          isOfflineMode: true,
+        });
+      } else {
+        queueOfflineCheckin(cleanCode);
+        setQueuedCount(getQueuedCheckins().length);
+        playSound(true);
+        setScanResult({
+          type: "OFFLINE_QUEUED",
+          message: "OFFLINE ENTRY GRANTED (Queued locally)",
+          ticket,
+          isOfflineMode: true,
+        });
+      }
+
+      setIsVerifying(false);
+      setInputCode("");
+      return;
+    }
+
+    // ONLINE MODE VERIFICATION
     try {
       const res = await fetch("/api/v1/tickets/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: codeToVerify.trim() }),
+        body: JSON.stringify({ code: cleanCode }),
       });
 
       const data = await res.json();
@@ -84,25 +190,22 @@ export function GateScanner() {
           message: data.message,
           ticket: data.ticket,
         });
-      } else if (data.code === "WRONG_EVENT") {
-        playSound(false);
-        setScanResult({
-          type: "WRONG_EVENT",
-          message: data.message,
-          ticket: data.ticket,
-        });
       } else {
         playSound(false);
         setScanResult({
           type: "INVALID",
-          message: data.message || "Invalid or fake ticket pass.",
+          message: data.message || "Invalid ticket pass.",
         });
       }
     } catch {
-      playSound(false);
+      // Fallback to offline queue if server request drops mid-scan
+      queueOfflineCheckin(cleanCode);
+      setQueuedCount(getQueuedCheckins().length);
+      playSound(true);
       setScanResult({
-        type: "INVALID",
-        message: "Network error processing check-in.",
+        type: "OFFLINE_QUEUED",
+        message: "NETWORK DROP: Check-in saved offline",
+        isOfflineMode: true,
       });
     } finally {
       setIsVerifying(false);
@@ -117,6 +220,40 @@ export function GateScanner() {
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">
+      {/* Network Status & Queue Indicator Bar */}
+      <div className="flex items-center justify-between bg-slate-100 p-3.5 rounded-2xl border border-slate-200 text-xs">
+        <div className="flex items-center gap-2">
+          {isOnline ? (
+            <span className="inline-flex items-center gap-1.5 font-bold text-emerald-700 bg-emerald-100 px-3 py-1 rounded-full">
+              <Wifi className="h-3.5 w-3.5" />
+              <span>Online Connected</span>
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 font-bold text-amber-800 bg-amber-100 px-3 py-1 rounded-full animate-pulse">
+              <WifiOff className="h-3.5 w-3.5" />
+              <span>Offline Standalone Mode</span>
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          {queuedCount > 0 && (
+            <button
+              onClick={handleManualSync}
+              disabled={!isOnline || isSyncingQueue}
+              className="inline-flex items-center gap-1.5 font-bold text-xs bg-slate-900 text-white px-3 py-1.5 rounded-xl hover:bg-slate-800 transition-colors disabled:opacity-50"
+            >
+              {isSyncingQueue ? (
+                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <CloudUpload className="h-3.5 w-3.5 text-emerald-400" />
+              )}
+              <span>Sync Queue ({queuedCount})</span>
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Gate Header & Tally */}
       <div className="bg-slate-900 text-white p-5 rounded-3xl shadow-xl flex items-center justify-between">
         <div className="space-y-1">
@@ -165,7 +302,6 @@ export function GateScanner() {
           </button>
         </div>
 
-        {/* Quick Demo Test Buttons */}
         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
           <span className="font-semibold">Quick Test Codes:</span>
           <button
@@ -182,13 +318,6 @@ export function GateScanner() {
           >
             SLT-3M7K1Q (Valid Gen)
           </button>
-          <button
-            type="button"
-            onClick={() => verifyCode("SLT-INVALID-999")}
-            className="px-2.5 py-1 bg-rose-100 hover:bg-rose-200 text-rose-800 rounded-lg font-mono text-[11px] transition-colors"
-          >
-            SLT-INVALID-999 (Fake)
-          </button>
         </div>
       </form>
 
@@ -196,7 +325,7 @@ export function GateScanner() {
       {scanResult.type && (
         <div
           className={`p-6 rounded-3xl border-2 text-center space-y-4 shadow-lg transition-all animate-in zoom-in-95 duration-150 ${
-            scanResult.type === "SUCCESS"
+            scanResult.type === "SUCCESS" || scanResult.type === "OFFLINE_QUEUED"
               ? "bg-emerald-50 border-emerald-500 text-emerald-900"
               : scanResult.type === "DUPLICATE"
               ? "bg-amber-50 border-amber-500 text-amber-900"
@@ -204,15 +333,20 @@ export function GateScanner() {
           }`}
         >
           <div className="flex justify-center">
-            {scanResult.type === "SUCCESS" && <CheckCircle2 className="h-16 w-16 text-emerald-600" />}
-            {scanResult.type === "DUPLICATE" && <AlertTriangle className="h-16 w-16 text-amber-600" />}
-            {(scanResult.type === "INVALID" || scanResult.type === "WRONG_EVENT") && (
-              <XCircle className="h-16 w-16 text-rose-600" />
+            {(scanResult.type === "SUCCESS" || scanResult.type === "OFFLINE_QUEUED") && (
+              <CheckCircle2 className="h-16 w-16 text-emerald-600" />
             )}
+            {scanResult.type === "DUPLICATE" && <AlertTriangle className="h-16 w-16 text-amber-600" />}
+            {scanResult.type === "INVALID" && <XCircle className="h-16 w-16 text-rose-600" />}
           </div>
 
           <div className="space-y-1">
             <h3 className="text-2xl font-black tracking-tight uppercase">{scanResult.message}</h3>
+            {scanResult.isOfflineMode && (
+              <span className="inline-block bg-amber-200 text-amber-900 font-bold text-[10px] px-2.5 py-0.5 rounded-full">
+                Saved to Local Queue
+              </span>
+            )}
             {scanResult.ticket && (
               <p className="text-sm font-semibold opacity-90">
                 {scanResult.ticket.attendeeName} •{" "}
@@ -222,25 +356,15 @@ export function GateScanner() {
           </div>
 
           {scanResult.ticket && (
-            <div className="bg-white/80 p-4 rounded-2xl text-xs space-y-1.5 text-left max-w-sm mx-auto border border-black/5">
+            <div className="bg-white/80 p-4 rounded-2xl text-xs space-y-1.5 text-left max-w-sm mx-auto border border-black/5 font-mono">
               <div className="flex justify-between">
                 <span className="opacity-60">Order Ref:</span>
-                <strong className="font-mono">{scanResult.ticket.orderReference}</strong>
+                <strong>{scanResult.ticket.orderReference}</strong>
               </div>
               <div className="flex justify-between">
                 <span className="opacity-60">Pass Tier:</span>
                 <strong>{scanResult.ticket.tierName}</strong>
               </div>
-              <div className="flex justify-between">
-                <span className="opacity-60">Venue:</span>
-                <span className="truncate max-w-[200px]">{scanResult.ticket.venue}</span>
-              </div>
-              {scanResult.ticket.checkedInAt && (
-                <div className="flex justify-between text-amber-700 pt-1 border-t border-black/5">
-                  <span>First Scanned:</span>
-                  <strong>{new Date(scanResult.ticket.checkedInAt).toLocaleTimeString()}</strong>
-                </div>
-              )}
             </div>
           )}
 

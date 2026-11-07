@@ -16,6 +16,7 @@ import {
   ChevronDown,
   ChevronRight,
   FolderKanban,
+  Tag,
   Menu,
   X,
 } from "lucide-react";
@@ -186,6 +187,18 @@ export function Header() {
   <span>Workspaces & Brands</span>
 </Link>
 
+
+<Link
+  href="/dashboard/promos"
+  onClick={() => {
+    setAccountMenuOpen(false);
+    setSettingsSubMenuOpen(false);
+  }}
+  className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 rounded-lg transition-colors"
+>
+  <Tag className="h-3.5 w-3.5 text-emerald-600" />
+  <span>Promo & Discount Codes</span>
+</Link>
                       </div>
                     )}
                   </div>

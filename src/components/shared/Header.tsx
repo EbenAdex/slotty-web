@@ -15,6 +15,7 @@ import {
   Settings,
   ChevronDown,
   ChevronRight,
+  FolderKanban,
   Menu,
   X,
 } from "lucide-react";
@@ -172,6 +173,19 @@ export function Header() {
                           <Building2 className="h-3.5 w-3.5 text-emerald-600" />
                           <span>Team Workspace</span>
                         </Link>
+
+                         <Link
+  href="/dashboard/workspaces"
+  onClick={() => {
+    setAccountMenuOpen(false);
+    setSettingsSubMenuOpen(false);
+  }}
+  className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 rounded-lg transition-colors"
+>
+  <FolderKanban className="h-3.5 w-3.5 text-emerald-600" />
+  <span>Workspaces & Brands</span>
+</Link>
+
                       </div>
                     )}
                   </div>

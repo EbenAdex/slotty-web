@@ -13,11 +13,12 @@ import {
   Landmark,
   Building2,
   Settings,
-  ChevronDown,
-  ChevronRight,
   FolderKanban,
   Tag,
   Webhook,
+  Palette,
+  ChevronDown,
+  ChevronRight,
   Menu,
   X,
 } from "lucide-react";
@@ -28,6 +29,7 @@ export function Header() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [settingsSubMenuOpen, setSettingsSubMenuOpen] = useState(false);
+  const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -89,7 +91,6 @@ export function Header() {
           {/* Account Dropdown with Nested Settings Sub-Dropdown */}
           {mounted && user ? (
             <div className="relative pl-2 border-l border-slate-200" ref={dropdownRef}>
-              {/* Main Outer Dropdown Trigger (User Pill) */}
               <button
                 onClick={() => setAccountMenuOpen(!accountMenuOpen)}
                 className="flex items-center gap-2 p-1.5 rounded-full hover:bg-slate-100 transition-colors focus:outline-none"
@@ -103,16 +104,14 @@ export function Header() {
                 <ChevronDown className={`h-3.5 w-3.5 text-slate-500 transition-transform duration-200 ${accountMenuOpen ? "rotate-180" : ""}`} />
               </button>
 
-              {/* Main Outer Dropdown Menu */}
               {accountMenuOpen && (
                 <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-white border border-slate-200 shadow-xl py-2 z-50 animate-in fade-in zoom-in-95 duration-150">
-                  {/* Account Info Header */}
                   <div className="px-4 py-2 border-b border-slate-100">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Signed In As</p>
                     <p className="text-xs font-bold text-slate-900 truncate">{user.email}</p>
                   </div>
 
-                  {/* Inner Nested Dropdown Trigger: Settings & Tools */}
+                  {/* Settings & Tools Nested Sub-Menu */}
                   <div className="px-1 py-1">
                     <button
                       onClick={() => setSettingsSubMenuOpen(!settingsSubMenuOpen)}
@@ -125,7 +124,6 @@ export function Header() {
                       <ChevronRight className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-200 ${settingsSubMenuOpen ? "rotate-90" : ""}`} />
                     </button>
 
-                    {/* Sub-Dropdown Menu (Inside Main Dropdown) */}
                     {settingsSubMenuOpen && (
                       <div className="ml-3 pl-3 my-1 border-l-2 border-emerald-100 space-y-0.5 animate-in fade-in duration-150">
                         <Link
@@ -176,47 +174,57 @@ export function Header() {
                           <span>Team Workspace</span>
                         </Link>
 
-                         <Link
-  href="/dashboard/workspaces"
-  onClick={() => {
-    setAccountMenuOpen(false);
-    setSettingsSubMenuOpen(false);
-  }}
-  className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 rounded-lg transition-colors"
->
-  <FolderKanban className="h-3.5 w-3.5 text-emerald-600" />
-  <span>Workspaces & Brands</span>
-</Link>
+                        <Link
+                          href="/dashboard/workspaces"
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            setSettingsSubMenuOpen(false);
+                          }}
+                          className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 rounded-lg transition-colors"
+                        >
+                          <FolderKanban className="h-3.5 w-3.5 text-emerald-600" />
+                          <span>Workspaces & Brands</span>
+                        </Link>
 
+                        <Link
+                          href="/dashboard/promos"
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            setSettingsSubMenuOpen(false);
+                          }}
+                          className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 rounded-lg transition-colors"
+                        >
+                          <Tag className="h-3.5 w-3.5 text-emerald-600" />
+                          <span>Promo & Discount Codes</span>
+                        </Link>
 
-<Link
-  href="/dashboard/promos"
-  onClick={() => {
-    setAccountMenuOpen(false);
-    setSettingsSubMenuOpen(false);
-  }}
-  className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 rounded-lg transition-colors"
->
-  <Tag className="h-3.5 w-3.5 text-emerald-600" />
-  <span>Promo & Discount Codes</span>
-</Link>
+                        <Link
+                          href="/dashboard/webhooks"
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            setSettingsSubMenuOpen(false);
+                          }}
+                          className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 rounded-lg transition-colors"
+                        >
+                          <Webhook className="h-3.5 w-3.5 text-emerald-600" />
+                          <span>Webhooks & Push Alerts</span>
+                        </Link>
 
-<Link
-  href="/dashboard/webhooks"
-  onClick={() => {
-    setAccountMenuOpen(false);
-    setSettingsSubMenuOpen(false);
-  }}
-  className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 rounded-lg transition-colors"
->
-  <Webhook className="h-3.5 w-3.5 text-emerald-600" />
-  <span>Webhooks & Push Alerts</span>
-</Link>
+                        <Link
+                          href="/dashboard/branding"
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            setSettingsSubMenuOpen(false);
+                          }}
+                          className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 rounded-lg transition-colors"
+                        >
+                          <Palette className="h-3.5 w-3.5 text-emerald-600" />
+                          <span>Custom Branding & Logos</span>
+                        </Link>
                       </div>
                     )}
                   </div>
 
-                  {/* Sign Out Button */}
                   <div className="border-t border-slate-100 pt-1 px-1">
                     <button
                       onClick={() => {
@@ -244,7 +252,7 @@ export function Header() {
           )}
         </nav>
 
-        {/* Mobile Header Controls */}
+        {/* Mobile Header Trigger */}
         <div className="flex items-center gap-2 md:hidden">
           {mounted && user && (
             <div className="h-7 w-7 rounded-full bg-emerald-100 text-emerald-700 font-bold text-xs flex items-center justify-center border border-emerald-200">
@@ -293,20 +301,20 @@ export function Header() {
             <span>My Tickets</span>
           </Link>
 
-          {/* Collapsible Settings Sub-Menu for Mobile */}
+          {/* Full Settings & Tools Sub-Menu in Mobile */}
           <div className="pt-2 pb-1 border-t border-slate-100">
             <button
-              onClick={() => setSettingsSubMenuOpen(!settingsSubMenuOpen)}
+              onClick={() => setMobileSettingsOpen(!mobileSettingsOpen)}
               className="w-full flex items-center justify-between py-2 text-sm font-semibold text-slate-700 border-b border-slate-50"
             >
               <div className="flex items-center gap-2.5">
                 <Settings className="h-4 w-4 text-emerald-600" />
                 <span>Settings & Tools</span>
               </div>
-              <ChevronRight className={`h-4 w-4 text-slate-400 transition-transform duration-200 ${settingsSubMenuOpen ? "rotate-90" : ""}`} />
+              <ChevronRight className={`h-4 w-4 text-slate-400 transition-transform duration-200 ${mobileSettingsOpen ? "rotate-90" : ""}`} />
             </button>
 
-            {settingsSubMenuOpen && (
+            {mobileSettingsOpen && (
               <div className="pl-6 space-y-2 py-2">
                 <Link
                   href="/profile"
@@ -343,12 +351,48 @@ export function Header() {
                   <Building2 className="h-3.5 w-3.5 text-emerald-600" />
                   <span>Team Workspace</span>
                 </Link>
+
+                <Link
+                  href="/dashboard/workspaces"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center gap-2 text-xs font-semibold text-slate-600 py-1"
+                >
+                  <FolderKanban className="h-3.5 w-3.5 text-emerald-600" />
+                  <span>Workspaces & Brands</span>
+                </Link>
+
+                <Link
+                  href="/dashboard/promos"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center gap-2 text-xs font-semibold text-slate-600 py-1"
+                >
+                  <Tag className="h-3.5 w-3.5 text-emerald-600" />
+                  <span>Promo & Discount Codes</span>
+                </Link>
+
+                <Link
+                  href="/dashboard/webhooks"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center gap-2 text-xs font-semibold text-slate-600 py-1"
+                >
+                  <Webhook className="h-3.5 w-3.5 text-emerald-600" />
+                  <span>Webhooks & Push Alerts</span>
+                </Link>
+
+                <Link
+                  href="/dashboard/branding"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center gap-2 text-xs font-semibold text-slate-600 py-1"
+                >
+                  <Palette className="h-3.5 w-3.5 text-emerald-600" />
+                  <span>Custom Branding & Logos</span>
+                </Link>
               </div>
             )}
           </div>
 
           {mounted && user ? (
-            <div className="pt-2 flex items-center justify-between">
+            <div className="pt-2 flex items-center justify-between border-t border-slate-100">
               <span className="text-xs text-slate-500 truncate max-w-[200px]">{user.email}</span>
               <button
                 onClick={() => {

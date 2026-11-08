@@ -21,6 +21,7 @@ import {
   ChevronRight,
   Menu,
   X,
+  BarChart3,
 } from "lucide-react";
 import { useAuth } from "@/components/shared/AuthProvider";
 
@@ -221,6 +222,18 @@ export function Header() {
                           <Palette className="h-3.5 w-3.5 text-emerald-600" />
                           <span>Custom Branding & Logos</span>
                         </Link>
+
+                        <Link
+  href="/dashboard/analytics"
+  onClick={() => {
+    setAccountMenuOpen(false);
+    setSettingsSubMenuOpen(false);
+  }}
+  className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 rounded-lg transition-colors"
+>
+  <BarChart3 className="h-3.5 w-3.5 text-emerald-600" />
+  <span>Sales Analytics & Reports</span>
+</Link>
                       </div>
                     )}
                   </div>
@@ -387,6 +400,17 @@ export function Header() {
                   <Palette className="h-3.5 w-3.5 text-emerald-600" />
                   <span>Custom Branding & Logos</span>
                 </Link>
+
+                <Link
+  href="/dashboard/analytics"
+  onClick={() => {
+    setMobileMenuOpen(false);
+  }}
+  className="flex items-center gap-2 text-xs font-semibold text-slate-600 py-1"
+>
+  <BarChart3 className="h-3.5 w-3.5 text-emerald-600" />
+  <span>Sales Analytics & Reports</span>
+</Link>
               </div>
             )}
           </div>

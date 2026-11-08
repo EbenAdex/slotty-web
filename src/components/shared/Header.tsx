@@ -17,6 +17,7 @@ import {
   ChevronRight,
   FolderKanban,
   Tag,
+  Webhook,
   Menu,
   X,
 } from "lucide-react";
@@ -198,6 +199,18 @@ export function Header() {
 >
   <Tag className="h-3.5 w-3.5 text-emerald-600" />
   <span>Promo & Discount Codes</span>
+</Link>
+
+<Link
+  href="/dashboard/webhooks"
+  onClick={() => {
+    setAccountMenuOpen(false);
+    setSettingsSubMenuOpen(false);
+  }}
+  className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 rounded-lg transition-colors"
+>
+  <Webhook className="h-3.5 w-3.5 text-emerald-600" />
+  <span>Webhooks & Push Alerts</span>
 </Link>
                       </div>
                     )}

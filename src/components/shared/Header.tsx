@@ -22,6 +22,7 @@ import {
   Menu,
   X,
   BarChart3,
+  RefreshCcw,
 } from "lucide-react";
 import { useAuth } from "@/components/shared/AuthProvider";
 
@@ -234,6 +235,7 @@ export function Header() {
   <BarChart3 className="h-3.5 w-3.5 text-emerald-600" />
   <span>Sales Analytics & Reports</span>
 </Link>
+
                       </div>
                     )}
                   </div>

@@ -41,6 +41,7 @@ export function EventCreationWizard() {
   const [venueName, setVenueName] = useState("");
   const [address, setAddress] = useState("");
   const [city, setCity] = useState("Lagos");
+const [refundPolicy, setRefundPolicy] = useState<"NO_REFUNDS" | "UP_TO_48H" | "HOST_DISCRETION">("NO_REFUNDS");
 
   const [ticketTiers, setTicketTiers] = useState<TicketTierForm[]>([
     {
@@ -161,6 +162,30 @@ export function EventCreationWizard() {
             <p className="text-xs text-slate-500">Enter your main event title, category, and cover banner.</p>
           </div>
 
+<div className="space-y-1.5 pt-2">
+  <label className="font-semibold text-slate-700 block">Event Refund Policy</label>
+  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+    {[
+      { id: "NO_REFUNDS", title: "Strict No Refunds", desc: "All sales are final (Default)" },
+      { id: "UP_TO_48H", title: "48-Hour Pre-Event", desc: "Reversals allowed up to 48h before doors open" },
+      { id: "HOST_DISCRETION", title: "Host Discretion", desc: "Case-by-case manual host approval" },
+    ].map((policy) => (
+      <button
+        key={policy.id}
+        type="button"
+        onClick={() => setRefundPolicy(policy.id as any)}
+        className={`p-3 rounded-2xl border text-left space-y-1 transition-all ${
+          refundPolicy === policy.id
+            ? "border-emerald-600 bg-emerald-50/40 text-emerald-900"
+            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+        }`}
+      >
+        <strong className="block text-xs font-bold">{policy.title}</strong>
+        <span className="block text-[10px] text-slate-500">{policy.desc}</span>
+      </button>
+    ))}
+  </div>
+</div>
           <div className="space-y-4 text-xs">
             <div className="space-y-1.5">
               <label className="font-semibold text-slate-700">Event Title</label>

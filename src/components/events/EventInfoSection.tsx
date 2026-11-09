@@ -39,6 +39,13 @@ export function EventInfoSection({ event }: EventInfoSectionProps) {
               <p>Unique secure QR code generated upon payment confirmation.</p>
             </div>
           </div>
+           
+           <div className="flex items-center gap-2 p-3 bg-slate-50 border border-slate-200 rounded-2xl text-xs text-slate-600">
+  <ShieldCheck className="h-4 w-4 text-emerald-600 flex-shrink-0" />
+  <span>
+    <strong>Refund Policy:</strong> All sales are final. Tickets are non-refundable unless the event is officially cancelled by the host.
+  </span>
+</div>
 
           <div className="flex items-start gap-2.5">
             <RotateCcw className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />

@@ -1,39 +1,6 @@
-export interface TicketTier {
-  id: string;
-  name: string;
-  price: number;
-  totalQuantity: number;
-  soldCount: number;
-  description?: string;
-}
+import { Event, SlottyEvent, TicketTier, EventCategory, EventStatus } from "@/types";
 
-export interface SlottyEvent {
-  id: string;
-  title: string;
-  slug: string;
-  category: string;
-  description: string;
-  bannerUrl: string;
-  startDate: string;
-  startTime: string;
-  endDate?: string;
-  venueName: string;
-  venue?: string; // Backwards-compatible alias for venueName
-  address: string;
-  city: string;
-  status: "PUBLISHED" | "DRAFT" | "CANCELLED";
-  totalCapacity: number;
-  ticketsSold: number;
-  totalSold?: number; // Backwards-compatible alias for ticketsSold
-  grossSales: number;
-  ticketTiers: TicketTier[];
-  createdAt: string;
-  hostId?: string;
-  hostName?: string;
-  hostVerified?: boolean;
-}
-
-export type Event = SlottyEvent;
+export type { Event, SlottyEvent, TicketTier, EventCategory, EventStatus };
 
 export const MOCK_EVENTS: SlottyEvent[] = [
   {
@@ -58,6 +25,7 @@ export const MOCK_EVENTS: SlottyEvent[] = [
     hostId: "usr-001",
     hostName: "Lagos Rave Culture",
     hostVerified: true,
+    isVirtual: false,
     ticketTiers: [
       {
         id: "tier-01",
@@ -108,6 +76,7 @@ export const MOCK_EVENTS: SlottyEvent[] = [
     hostId: "usr-002",
     hostName: "TechHub Africa",
     hostVerified: true,
+    isVirtual: false,
     ticketTiers: [
       {
         id: "tier-04",

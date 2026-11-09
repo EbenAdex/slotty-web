@@ -14,8 +14,10 @@ export function useCart(ticketTiers: TicketTier[]) {
 
   const updateQuantity = (tier: TicketTier, delta: number) => {
     const currentQty = items[tier.id] || 0;
-    const remainingInTier = tier.capacity - tier.soldCount;
-    const maxAllowed = Math.min(tier.maxPerOrder, remainingInTier);
+   const capacity = tier.capacity ?? tier.totalQuantity;
+const maxPerOrder = tier.maxPerOrder ?? 10;
+const remainingInTier = capacity - tier.soldCount;
+const maxAllowed = Math.min(maxPerOrder, remainingInTier);
 
     const newQty = Math.max(0, Math.min(maxAllowed, currentQty + delta));
 

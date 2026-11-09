@@ -1,11 +1,8 @@
-import { DigitalTicket } from "@/types";
+import { DigitalTicket, ExtendedDigitalTicket } from "@/types";
 
-export interface ExtendedDigitalTicket extends DigitalTicket {
-  checkedInAt?: string;
-  checkedInBy?: string;
-}
+export type { DigitalTicket, ExtendedDigitalTicket };
 
-const INITIAL_TICKETS: ExtendedDigitalTicket[] = [
+export const MOCK_TICKETS: ExtendedDigitalTicket[] = [
   {
     id: "tkt-001",
     orderReference: "SLT-8X2A9P",
@@ -13,37 +10,29 @@ const INITIAL_TICKETS: ExtendedDigitalTicket[] = [
     eventTitle: "Detty December Wave: Lagos Live",
     eventBanner: "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=1200&q=80",
     tierName: "VIP Access Pass",
-    attendeeName: "Slotty Attendee",
-    attendeeEmail: "user@slotty.africa",
-    qrCodeData: "SLOTTY_TICKET_VERIFY_SLT-8X2A9P_tkt-001_SIG_99A2",
-    startDate: "2026-12-20T18:00:00Z",
-    venue: "Eko Convention Centre, Victoria Island, Lagos",
+    purchasedAt: "2026-11-01T14:20:00Z",
+    qrCodeData: "SLT-8X2A9P-evt-001-tier-03",
+    venue: "Eko Convention Centre, Lagos",
+    startDate: "Dec 20, 2026",
     status: "VALID",
-    purchasedAt: new Date().toISOString(),
+    attendeeName: "Chidi Okeke",
+    attendeeEmail: "chidi.attendee@gmail.com",
+    ticketPrice: 35000,
   },
   {
     id: "tkt-002",
-    orderReference: "SLT-3M7K1Q",
+    orderReference: "SLT-9Y3B0Q",
     eventId: "evt-002",
-    eventTitle: "TechX Summit West Africa",
+    eventTitle: "Abuja Tech & Startup Conclave",
     eventBanner: "https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=1200&q=80",
-    tierName: "General Admission",
-    attendeeName: "Slotty Attendee",
-    attendeeEmail: "user@slotty.africa",
-    qrCodeData: "SLOTTY_TICKET_VERIFY_SLT-3M7K1Q_tkt-002_SIG_44F1",
-    startDate: "2026-11-15T09:00:00Z",
-    venue: "Landmark Event Centre, Victoria Island, Lagos",
+    tierName: "Delegate Pass",
+    purchasedAt: "2026-11-02T09:15:00Z",
+    qrCodeData: "SLT-9Y3B0Q-evt-002-tier-04",
+    venue: "International Conference Centre, Abuja",
+    startDate: "Nov 28, 2026",
     status: "VALID",
-    purchasedAt: new Date().toISOString(),
+    attendeeName: "Amina Yusuf",
+    attendeeEmail: "amina@yahoo.com",
+    ticketPrice: 20000,
   },
 ];
-
-declare global {
-  var __SLOTTY_TICKETS__: ExtendedDigitalTicket[] | undefined;
-}
-
-if (!globalThis.__SLOTTY_TICKETS__) {
-  globalThis.__SLOTTY_TICKETS__ = INITIAL_TICKETS;
-}
-
-export const MOCK_TICKETS = globalThis.__SLOTTY_TICKETS__;

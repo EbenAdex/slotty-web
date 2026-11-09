@@ -40,9 +40,9 @@ export function EventInventoryList({ events, onRequestExpansion }: EventInventor
 
       <div className="divide-y divide-slate-100">
         {eventList.map((event) => {
-          const isSoldOut = event.totalSold >= event.totalCapacity;
-          const fillPercentage = Math.round((event.totalSold / event.totalCapacity) * 100);
-
+       const totalSold = event.totalSold ?? event.ticketsSold ?? 0;
+const isSoldOut = totalSold >= event.totalCapacity;
+const fillPercentage = Math.round((totalSold / event.totalCapacity) * 100);
           return (
             <div key={event.id} className="p-5 space-y-4 hover:bg-slate-50/50 transition-colors">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -144,7 +144,7 @@ export function EventInventoryList({ events, onRequestExpansion }: EventInventor
                       </div>
                       <div className="text-right">
                         <span className="font-bold text-slate-900 text-xs">
-                          {tier.soldCount} / {tier.capacity}
+                        {tier.soldCount} / {tier.capacity ?? tier.totalQuantity}
                         </span>
                         <p className="text-[10px] text-slate-400">sold</p>
                       </div>

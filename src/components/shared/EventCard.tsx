@@ -12,9 +12,9 @@ export function EventCard({ event }: EventCardProps) {
   const prices = event.ticketTiers.map((tier) => tier.price);
   const minPrice = prices.length > 0 ? Math.min(...prices) : 0;
 
-  const isSoldOut = event.totalSold >= event.totalCapacity || event.status === "SOLD_OUT";
-  const isSellingFast = !isSoldOut && event.totalSold / event.totalCapacity >= 0.7;
-
+ const totalSold = event.totalSold ?? event.ticketsSold ?? 0;
+const isSoldOut = totalSold >= event.totalCapacity || event.status === "SOLD_OUT";
+const isSellingFast = !isSoldOut && totalSold / event.totalCapacity >= 0.7;
   return (
     <Link
       href={`/events/${event.slug}`}

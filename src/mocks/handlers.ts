@@ -47,8 +47,7 @@ export const handlers = [
 
     if (search) {
       filtered = filtered.filter(
-        (e) => e.title.toLowerCase().includes(search) || e.venue.toLowerCase().includes(search)
-      );
+(e) => e.title.toLowerCase().includes(search) || (e.venue || e.venueName || "").toLowerCase().includes(search)      );
     }
     if (category && category !== "All") {
       filtered = filtered.filter((e) => e.category === category);

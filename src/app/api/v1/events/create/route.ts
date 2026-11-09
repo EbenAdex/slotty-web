@@ -1,62 +1,66 @@
 import { NextResponse } from "next/server";
-import { CreateEventInput } from "@/lib/validators/event";
-import { MOCK_EVENTS } from "@/lib/eventsStore";
-import { Event } from "@/types";
+import { MOCK_EVENTS, SlottyEvent } from "@/lib/eventsStore";
 
 export async function POST(request: Request) {
   try {
-    const body: CreateEventInput = await request.json();
+    const body = await request.json();
+    const { title, category, description, bannerUrl, startDate, startTime, venueName, address, city, ticketTiers } = body;
 
-    const slug = body.title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/(^-|-$)+/g, "");
+    if (!title || !venueName) {
+      return NextResponse.json(
+        { success: false, message: "Event title and venue name are required." },
+        { status: 400 }
+      );
+    }
 
-    const eventId = "evt-" + Math.random().toString(36).substring(2, 9);
-    const totalCapacity = body.ticketTiers.reduce((acc, t) => acc + t.capacity, 0);
+    const totalCapacity = (ticketTiers || []).reduce((sum: number, tier: any) => sum + (Number(tier.quantity) || 0), 0);
+    const venue = venueName.trim();
 
-    const createdEvent: Event = {
-      id: eventId,
-      title: body.title,
-      slug,
-      description: body.description,
-      category: body.category,
-      bannerUrl: body.bannerUrl || "https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=1200&q=80",
-      startDate: body.startDate,
-      endDate: body.endDate,
-      venue: body.venue,
-      city: body.city,
-      isVirtual: body.isVirtual,
-      hostId: "usr-host-me",
+    const createdEvent: SlottyEvent = {
+      id: "evt-" + Math.random().toString(36).substring(2, 7),
+      title: title.trim(),
+      slug: title.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
+      category: category || "Concert & Festival",
+      description: description || "",
+      bannerUrl: bannerUrl || "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=800&q=80",
+      startDate: startDate || "2026-12-20",
+      startTime: startTime || "18:00",
+      endDate: startDate || "2026-12-20",
+      venueName: venue,
+      venue: venue,
+      address: address || "Victoria Island",
+      city: city || "Lagos",
+      status: "PUBLISHED",
+      totalCapacity,
+      ticketsSold: 0,
+      totalSold: 0,
+      grossSales: 0,
+      hostId: "usr-current",
       hostName: "Slotty Verified Host",
       hostVerified: true,
-      totalCapacity,
-      totalSold: 0,
-      status: "PUBLISHED",
-      ticketTiers: body.ticketTiers.map((tier, idx) => ({
-        id: `tier-${eventId}-${idx + 1}`,
-        eventId,
-        name: tier.name,
-        price: tier.price,
-        capacity: tier.capacity,
+      isVirtual: false,
+      ticketTiers: (ticketTiers || []).map((t: any, idx: number) => ({
+        id: `tier-new-${idx}`,
+        name: t.name || "General Admission",
+        price: Number(t.price) || 0,
+        totalQuantity: Number(t.quantity) || 100,
         soldCount: 0,
-        maxPerOrder: tier.maxPerOrder,
-        status: "AVAILABLE" as const,
+        description: t.description || "",
       })),
+      createdAt: new Date().toISOString(),
     };
 
-    // Store directly in shared global memory
     MOCK_EVENTS.unshift(createdEvent);
 
     return NextResponse.json({
       success: true,
-      message: "Event published successfully!",
+      message: `Event "${createdEvent.title}" published successfully.`,
       data: createdEvent,
     });
   } catch {
     return NextResponse.json(
-      { success: false, message: "Invalid event submission data." },
-      { status: 400 }
+      { success: false, message: "Failed to create event." },
+      { status: 500 }
     );
   }
 }

@@ -1,146 +1,161 @@
+/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Minus, Plus, ShoppingBag, ShieldAlert } from "lucide-react";
-import { Event, TicketTier } from "@/types";
+import { Minus, Plus, ArrowRight, Check, Clock, Ticket as TicketIcon } from "lucide-react";
+import { SlottyEvent } from "@/lib/eventsStore";
 import { formatCurrency } from "@/lib/utils";
 
 interface TicketSelectorProps {
-  event: Event;
+  event: SlottyEvent;
 }
+
+const STUB_THEMES = [
+  { bg: "bg-[#eae8e3]", text: "text-[#1c1917]", accent: "text-stone-600", border: "border-stone-300", badge: "bg-stone-900 text-[#eae8e3]" },
+  { bg: "bg-[#d4c5a9]", text: "text-[#1c1917]", accent: "text-[#854d0e]", border: "border-[#b4a487]", badge: "bg-[#1c1917] text-[#d4c5a9]" },
+  { bg: "bg-[#b85b52]", text: "text-white", accent: "text-rose-100", border: "border-[#9f473f]", badge: "bg-white text-[#b85b52]" },
+];
 
 export function TicketSelector({ event }: TicketSelectorProps) {
   const router = useRouter();
-  const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [quantities, setQuantities] = useState<{ [tierId: string]: number }>({});
 
-  const handleQuantityChange = (tier: TicketTier, delta: number) => {
-    const currentQty = quantities[tier.id] || 0;
-    const remainingInTier = tier.capacity - tier.soldCount;
-    const maxAllowed = Math.min(tier.maxPerOrder, remainingInTier);
-
-    const newQty = Math.max(0, Math.min(maxAllowed, currentQty + delta));
-
-    setQuantities((prev) => ({
-      ...prev,
-      [tier.id]: newQty,
-    }));
+  const handleQuantityChange = (tierId: string, delta: number, maxQty: number) => {
+    const current = quantities[tierId] || 0;
+    const updated = Math.max(0, Math.min(maxQty, current + delta));
+    setQuantities((prev) => ({ ...prev, [tierId]: updated }));
   };
 
-  const totalTicketsSelected = Object.values(quantities).reduce((acc, qty) => acc + qty, 0);
-
-  const subtotal = event.ticketTiers.reduce((acc, tier) => {
-    const qty = quantities[tier.id] || 0;
-    return acc + qty * tier.price;
+  const totalSelectedTickets = Object.values(quantities).reduce((a, b) => a + b, 0);
+  const totalAmount = event.ticketTiers.reduce((sum, tier) => {
+    return sum + (quantities[tier.id] || 0) * tier.price;
   }, 0);
 
-  const isEventSoldOut = event.totalSold >= event.totalCapacity || event.status === "SOLD_OUT";
-
-  const handleProceedToCheckout = () => {
-    if (totalTicketsSelected === 0) return;
-
-    // Encode selected items as query params for checkout
-    const items = Object.entries(quantities)
-      .filter(([, qty]) => qty > 0)
-      .map(([tierId, qty]) => `${tierId}:${qty}`)
-      .join(",");
-
-    router.push(`/checkout?eventId=${event.id}&items=${encodeURIComponent(items)}`);
-  };
-
   return (
-    <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-6 sticky top-20">
-      <div>
-        <h3 className="text-lg font-bold text-slate-900">Select Tickets</h3>
-        <p className="text-xs text-slate-500 mt-1">
-          Strict ticket caps enforced. Max limit per order applies.
-        </p>
-      </div>
-
-      {isEventSoldOut ? (
-        <div className="rounded-lg bg-rose-50 border border-rose-200 p-4 text-center space-y-1">
-          <ShieldAlert className="h-6 w-6 text-rose-600 mx-auto" />
-          <p className="text-sm font-bold text-rose-900">Event Completely Sold Out</p>
-          <p className="text-xs text-rose-700">
-            All allocated tickets for this venue capacity have been claimed.
+    <div className="space-y-6 w-full min-w-0">
+      {/* Header */}
+      <div className="flex items-center justify-between border-b border-stone-200 dark:border-stone-800 pb-3 gap-2">
+        <div>
+          <h2 className="font-serif text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            Choose Your Ticket
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-stone-400 font-mono">
+            Capacity limits strictly enforced by Slotty Gate Engine.
           </p>
         </div>
-      ) : (
-        <div className="space-y-4 divide-y divide-slate-100">
-          {event.ticketTiers.map((tier) => {
-            const remaining = tier.capacity - tier.soldCount;
-            const isTierSoldOut = remaining <= 0 || tier.status === "SOLD_OUT";
-            const currentQty = quantities[tier.id] || 0;
+        <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-mono font-bold px-3 py-1 rounded-full flex items-center gap-1.5 flex-shrink-0">
+          <Clock className="h-3.5 w-3.5" />
+          <span>10-Min Hold</span>
+        </div>
+      </div>
 
-            return (
-              <div key={tier.id} className="pt-4 first:pt-0 flex items-center justify-between gap-4">
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-bold text-slate-900">{tier.name}</span>
-                    {isTierSoldOut && (
-                      <span className="text-[10px] font-semibold text-rose-600 bg-rose-50 px-2 py-0.5 rounded">
-                        Sold Out
+      {/* Ticket List (Single Column Stacked Stubs) */}
+      <div className="space-y-4">
+        {event.ticketTiers.map((tier, idx) => {
+          const theme = STUB_THEMES[idx % STUB_THEMES.length];
+          const remaining = tier.totalQuantity - tier.soldCount;
+          const currentQty = quantities[tier.id] || 0;
+          const isSoldOut = remaining <= 0;
+
+          return (
+            <div
+              key={tier.id}
+              className={`relative ${theme.bg} ${theme.text} border ${theme.border} rounded-2xl overflow-hidden shadow-md transition-all duration-200 ${
+                currentQty > 0 ? "ring-2 ring-emerald-500 border-emerald-500 shadow-xl" : ""
+              }`}
+            >
+              {/* Top / Left Section */}
+              <div className="p-5 space-y-3">
+                <div className="flex items-start justify-between gap-3 min-w-0">
+                  <div className="space-y-1 min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className={`font-mono text-[9px] uppercase tracking-wider font-bold px-2 py-0.5 rounded ${theme.badge}`}>
+                        {tier.price === 0 ? "FREE PASS" : "TICKET PASS"}
                       </span>
-                    )}
-                  </div>
-                  <p className="text-sm font-semibold text-emerald-600">
-                    {formatCurrency(tier.price)}
-                  </p>
-                  {!isTierSoldOut && remaining <= 10 && (
-                    <p className="text-[11px] text-amber-600 font-medium">
-                      Only {remaining} left!
+                      <span className="font-mono text-[10px] opacity-75">
+                        {isSoldOut ? "SOLD OUT" : `${remaining} SPOTS LEFT`}
+                      </span>
+                    </div>
+
+                    <h3 className="font-serif text-lg font-bold leading-snug break-words">
+                      {tier.name}
+                    </h3>
+                    <p className={`text-xs ${theme.accent} line-clamp-2`}>
+                      {tier.description || "General admission pass with gate verification access."}
                     </p>
-                  )}
+                  </div>
+
+                  <div className="text-right flex-shrink-0">
+                    <span className="font-mono text-xl font-black block">
+                      {tier.price === 0 ? "FREE" : formatCurrency(tier.price)}
+                    </span>
+                    <span className="text-[10px] font-mono opacity-75">Per Ticket</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Perforated Divider */}
+              <div className="relative py-1">
+                <div className="border-t-2 border-dashed border-current/25 w-full" />
+                <div className="absolute -left-3 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-slate-950" />
+                <div className="absolute -right-3 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-slate-950" />
+              </div>
+
+              {/* Bottom Control Bar */}
+              <div className="p-4 pt-2 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-[10px] font-mono opacity-80 min-w-0 truncate">
+                  <TicketIcon className="h-3.5 w-3.5 flex-shrink-0" />
+                  <span className="truncate">VERIFIED QR PASS</span>
                 </div>
 
-                {!isTierSoldOut && (
-                  <div className="flex items-center gap-3 bg-slate-50 border border-slate-200 rounded-lg p-1">
+                {isSoldOut ? (
+                  <span className="text-xs font-bold font-mono opacity-60">SOLD OUT</span>
+                ) : (
+                  <div className="flex items-center gap-2.5 bg-black/80 text-white p-1.5 rounded-xl flex-shrink-0">
                     <button
                       type="button"
-                      onClick={() => handleQuantityChange(tier, -1)}
+                      onClick={() => handleQuantityChange(tier.id, -1, remaining)}
                       disabled={currentQty === 0}
-                      className="p-1 rounded text-slate-600 hover:bg-white disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
-                      aria-label={`Decrease ${tier.name} quantity`}
+                      className="h-7 w-7 rounded-lg bg-stone-800 hover:bg-stone-700 flex items-center justify-center font-bold disabled:opacity-30 transition-colors"
                     >
-                      <Minus className="h-4 w-4" />
+                      <Minus className="h-3.5 w-3.5 text-white" />
                     </button>
-                    <span className="w-6 text-center text-sm font-bold text-slate-900">
-                      {currentQty}
-                    </span>
+                    <span className="font-mono text-sm font-bold w-4 text-center">{currentQty}</span>
                     <button
                       type="button"
-                      onClick={() => handleQuantityChange(tier, 1)}
-                      disabled={currentQty >= Math.min(tier.maxPerOrder, remaining)}
-                      className="p-1 rounded text-slate-600 hover:bg-white disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
-                      aria-label={`Increase ${tier.name} quantity`}
+                      onClick={() => handleQuantityChange(tier.id, 1, remaining)}
+                      disabled={currentQty >= remaining || currentQty >= 10}
+                      className="h-7 w-7 rounded-lg bg-emerald-500 text-slate-950 flex items-center justify-center font-bold disabled:opacity-30 transition-colors"
                     >
-                      <Plus className="h-4 w-4" />
+                      <Plus className="h-3.5 w-3.5 text-slate-950" />
                     </button>
                   </div>
                 )}
               </div>
-            );
-          })}
-        </div>
-      )}
+            </div>
+          );
+        })}
+      </div>
 
-      {!isEventSoldOut && (
-        <div className="pt-4 border-t border-slate-200 space-y-4">
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-slate-600">Total ({totalTicketsSelected} tickets)</span>
-            <span className="text-lg font-extrabold text-slate-900">
-              {formatCurrency(subtotal)}
-            </span>
+      {/* Floating Checkout Bar */}
+      {totalSelectedTickets > 0 && (
+        <div className="sticky bottom-4 z-30 bg-slate-900 text-white border border-emerald-500/40 p-4 rounded-2xl shadow-2xl flex items-center justify-between gap-4 animate-in fade-in duration-200">
+          <div className="space-y-0.5">
+            <span className="text-[10px] font-mono uppercase text-stone-400 font-bold block">Selected Total</span>
+            <div className="flex items-center gap-2">
+              <span className="text-xl font-black text-white">{formatCurrency(totalAmount)}</span>
+              <span className="text-xs text-emerald-400 font-mono font-bold">({totalSelectedTickets} passes)</span>
+            </div>
           </div>
 
           <button
             type="button"
-            onClick={handleProceedToCheckout}
-            disabled={totalTicketsSelected === 0}
-            className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 px-4 rounded-xl shadow transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            onClick={() => router.push(`/checkout/${event.slug}`)}
+            className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-mono font-black px-5 py-3 rounded-xl text-xs uppercase tracking-wider transition-all flex items-center gap-2 shadow-lg shadow-emerald-500/20"
           >
-            <ShoppingBag className="h-5 w-5" />
-            <span>Proceed to Checkout</span>
+            <span>Checkout</span>
+            <ArrowRight className="h-4 w-4" />
           </button>
         </div>
       )}

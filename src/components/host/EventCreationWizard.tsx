@@ -16,6 +16,8 @@ import {
   Info,
 } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
+import { CustomQuestionsBuilder } from "@/components/events/CustomQuestionsBuilder";
+import { CustomQuestion } from "@/services/customQuestions";
 
 interface TicketTierForm {
   id: string;
@@ -42,6 +44,7 @@ export function EventCreationWizard() {
   const [address, setAddress] = useState("");
   const [city, setCity] = useState("Lagos");
 const [refundPolicy, setRefundPolicy] = useState<"NO_REFUNDS" | "UP_TO_48H" | "HOST_DISCRETION">("NO_REFUNDS");
+const [customQuestions, setCustomQuestions] = useState<CustomQuestion[]>([]);
 
   const [ticketTiers, setTicketTiers] = useState<TicketTierForm[]>([
     {
@@ -326,7 +329,12 @@ const [refundPolicy, setRefundPolicy] = useState<"NO_REFUNDS" | "UP_TO_48H" | "H
               <strong className="text-base font-black text-emerald-800">{totalCapacity.toLocaleString()} Tickets</strong>
             </div>
           </div>
-
+<div className="pt-4 border-t border-slate-100">
+  <CustomQuestionsBuilder
+    questions={customQuestions}
+    onChange={(updated) => setCustomQuestions(updated)}
+  />
+</div>
           <div className="space-y-4">
             {ticketTiers.map((tier, index) => (
               <div key={tier.id} className="p-4 sm:p-5 rounded-2xl border border-slate-200 bg-slate-50/50 space-y-4 text-xs">

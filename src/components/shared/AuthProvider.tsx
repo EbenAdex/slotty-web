@@ -1,65 +1,65 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useState, useEffect, ReactNode } from "react";
 import { User } from "@/types";
 
 interface AuthContextType {
   user: User | null;
-  token: string | null;
-  isLoading: boolean;
-  login: (user: User, token: string) => void;
+  login: (userData: User, token?: string) => void;
   logout: () => void;
+  isLoading: boolean;
 }
 
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
+const AuthContext = createContext<AuthContextType>({
+  user: null,
+  login: () => {},
+  logout: () => {},
+  isLoading: false,
+});
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
+export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    // Synchronize stored session on mount
-    const storedUser = localStorage.getItem("slotty_user");
-    const storedToken = localStorage.getItem("slotty_token");
-
-    if (storedUser && storedToken) {
-      try {
-        setUser(JSON.parse(storedUser));
-        setToken(storedToken);
-      } catch {
-        localStorage.removeItem("slotty_user");
-        localStorage.removeItem("slotty_token");
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem("slotty_user_session");
+      if (stored) {
+        try {
+          setUser(JSON.parse(stored));
+        } catch {
+          localStorage.removeItem("slotty_user_session");
+        }
       }
     }
     setIsLoading(false);
   }, []);
 
-  const login = (newUser: User, newToken: string) => {
-    setUser(newUser);
-    setToken(newToken);
-    localStorage.setItem("slotty_user", JSON.stringify(newUser));
-    localStorage.setItem("slotty_token", newToken);
+  const login = (userData: User, token?: string) => {
+    setUser(userData);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("slotty_user_session", JSON.stringify(userData));
+      if (token) {
+        localStorage.setItem("slotty_auth_token", token);
+      }
+    }
   };
 
   const logout = () => {
     setUser(null);
-    setToken(null);
-    localStorage.removeItem("slotty_user");
-    localStorage.removeItem("slotty_token");
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("slotty_user_session");
+      localStorage.removeItem("slotty_auth_token");
+    }
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, isLoading, login, logout }}>
+    <AuthContext.Provider value={{ user, login, logout, isLoading }}>
       {children}
     </AuthContext.Provider>
   );
 }
 
 export function useAuth() {
-  const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error("useAuth must be used within an AuthProvider");
-  }
-  return context;
+  return useContext(AuthContext);
 }

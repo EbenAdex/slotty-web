@@ -8,6 +8,10 @@ const nextConfig: NextConfig = {
         protocol: "https",
         hostname: "images.unsplash.com",
       },
+      {
+        protocol: "https",
+        hostname: "paystack.com",
+      },
     ],
   },
   async headers() {
@@ -15,6 +19,14 @@ const nextConfig: NextConfig = {
       {
         source: "/(.*)",
         headers: [
+          {
+            key: "X-DNS-Prefetch-Control",
+            value: "on",
+          },
+          {
+            key: "Strict-Transport-Security",
+            value: "max-age=63072000; includeSubDomains; preload",
+          },
           {
             key: "X-Frame-Options",
             value: "DENY",
@@ -30,10 +42,6 @@ const nextConfig: NextConfig = {
           {
             key: "Permissions-Policy",
             value: "camera=(self), microphone=(), geolocation=()",
-          },
-          {
-            key: "X-NDPA-Data-Compliance",
-            value: "Slotty-Africa-Limited-Strict-Consent-Enforced",
           },
         ],
       },

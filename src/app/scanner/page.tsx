@@ -1,4 +1,5 @@
 import { GateScanner } from "@/components/scanner/GateScanner";
+export const dynamic = "force-dynamic";
 
 export default function ScannerPage() {
   return (

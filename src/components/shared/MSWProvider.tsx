@@ -1,27 +1,40 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState, useEffect } from "react";
 
-export function MSWProvider({ children }: { children: React.ReactNode }) {
-  const [isReady, setIsReady] = useState(() => {
-    // If not in development or mocks are disabled, start as ready immediately
-    return (
-      process.env.NODE_ENV !== "development" ||
-      process.env.NEXT_PUBLIC_ENABLE_API_MOCKS !== "true"
-    );
-  });
+let mswInitPromise: Promise<void> | null = null;
+
+async function enableMocking() {
+  if (typeof window === "undefined") return;
+
+  if (!mswInitPromise) {
+    mswInitPromise = (async () => {
+      const { worker } = await import("@/mocks/browser");
+      await (worker.start as any)({ onUnhandledRequest: "bypass" });
+    })();
+  }
+
+  return mswInitPromise;
+}
+
+function MSWDevLoader({ children }: { children: React.ReactNode }) {
+  const [isReady, setIsReady] = useState(false);
 
   useEffect(() => {
-    if (!isReady && typeof window !== "undefined") {
-      import("@/mocks/browser").then(({ worker }) => {
-        worker.start().then(() => {
-          setIsReady(true);
-        });
-      });
-    }
-  }, [isReady]);
+    enableMocking().then(() => setIsReady(true));
+  }, []);
 
-  if (!isReady) return null;
+  if (!isReady) {
+    return null;
+  }
 
   return <>{children}</>;
+}
+
+export function MSWProvider({ children }: { children: React.ReactNode }) {
+  if (process.env.NODE_ENV !== "development") {
+    return <>{children}</>;
+  }
+
+  return <MSWDevLoader>{children}</MSWDevLoader>;
 }

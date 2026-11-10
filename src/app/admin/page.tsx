@@ -6,6 +6,8 @@ import { SuperAdminDashboard } from "@/components/admin/SuperAdminDashboard";
 import { CapacityApprovalQueue } from "@/components/admin/CapacityApprovalQueue";
 import { PlatformMetrics, RegisteredUser } from "@/lib/adminStore";
 
+
+export const dynamic = "force-dynamic";
 interface AdminOverviewData {
   metrics: PlatformMetrics;
   users: RegisteredUser[];

@@ -9,8 +9,28 @@ async function enableMocking() {
 
   if (!mswInitPromise) {
     mswInitPromise = (async () => {
-      const { worker } = await import("@/mocks/browser");
-      await (worker.start as any)({ onUnhandledRequest: "bypass" });
+      try {
+        const { worker } = await import("@/mocks/browser");
+        await (worker.start as any)({
+          onUnhandledRequest(req: any, print: any) {
+            const url = new URL(req.url);
+            // Ignore Next.js internals, HMR, and external images
+            if (
+              url.pathname.startsWith("/_next") ||
+              url.hostname.includes("unsplash.com") ||
+              url.protocol === "ws:" ||
+              url.protocol === "wss:"
+            ) {
+              return;
+            }
+            if (url.pathname.startsWith("/api") && print) {
+              print.warning();
+            }
+          },
+        });
+      } catch (err) {
+        console.warn("[MSW] Initialization warning:", err);
+      }
     })();
   }
 
@@ -21,7 +41,7 @@ function MSWDevLoader({ children }: { children: React.ReactNode }) {
   const [isReady, setIsReady] = useState(false);
 
   useEffect(() => {
-    enableMocking().then(() => setIsReady(true));
+    enableMocking().finally(() => setIsReady(true));
   }, []);
 
   if (!isReady) {

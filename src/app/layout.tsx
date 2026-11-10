@@ -4,7 +4,9 @@ import type { Metadata } from "next";
 import { AuthProvider } from "@/components/shared/AuthProvider";
 import { ReactQueryProvider } from "@/components/shared/ReactQueryProvider";
 import { MSWProvider } from "@/components/shared/MSWProvider";
-import { ClientOnly } from "@/components/shared/ClientOnly";
+import { Header } from "@/components/shared/Header";
+import { Footer } from "@/components/shared/Footer";
+import { NDPACookieBanner } from "@/components/shared/NDPACookieBanner";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -19,14 +21,17 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className="bg-slate-950 text-white antialiased">
-        <ClientOnly>
-          <MSWProvider>
-            <ReactQueryProvider>
-              <AuthProvider>{children}</AuthProvider>
-            </ReactQueryProvider>
-          </MSWProvider>
-        </ClientOnly>
+      <body className="bg-slate-950 text-white antialiased min-h-screen flex flex-col justify-between">
+        <MSWProvider>
+          <ReactQueryProvider>
+            <AuthProvider>
+              <Header />
+              <main className="flex-1">{children}</main>
+              <Footer />
+              <NDPACookieBanner />
+            </AuthProvider>
+          </ReactQueryProvider>
+        </MSWProvider>
       </body>
     </html>
   );

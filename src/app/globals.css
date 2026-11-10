@@ -116,6 +116,38 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
+/* Prevent Chrome / Safari autofill from turning inputs white */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-text-fill-color: #f8fafc !important;
+  -webkit-box-shadow: 0 0 0px 1000px #0f172a inset !important;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
+
+/* Force dark text for all inputs on white backgrounds */
+.bg-white input,
+input.bg-white,
+.bg-white textarea,
+textarea.bg-white {
+  color: #0f172a !important;
+  background-color: #ffffff !important;
+}
+
+/* Prevent Chrome/Safari autofill from overriding text to white */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active {
+  -webkit-text-fill-color: #0f172a !important;
+  -webkit-box-shadow: 0 0 0px 1000px #ffffff inset !important;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
 @layer base {
   * {
     @apply border-border;

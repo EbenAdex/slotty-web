@@ -102,7 +102,7 @@ const css = `
   background:
     radial-gradient(60% 50% at 25% 10%, rgba(255,255,255,.18), transparent 70%),
     radial-gradient(40% 40% at 80% 5%, rgba(255,255,255,.12), transparent 70%),
-    url("/images/footer-crowd.jpg") center / cover no-repeat,
+    url("https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=1200&q=80") center / cover no-repeat,
     #0b0b0b;
   filter:grayscale(1) contrast(1.15) brightness(.6);
 }

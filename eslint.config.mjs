@@ -9,6 +9,8 @@ const eslintConfig = [
       ".next/**",
       "node_modules/**",
       "out/**",
+      // The NestJS backend has its own tsconfig and ESLint config.
+      "backend/**",
     ],
   },
   {

@@ -6,6 +6,7 @@ import { ReactQueryProvider } from "@/components/shared/ReactQueryProvider";
 import { MSWProvider } from "@/components/shared/MSWProvider";
 import { Header } from "@/components/shared/Header";
 import { Footer } from "@/components/shared/Footer";
+
 import { NDPACookieBanner } from "@/components/shared/NDPACookieBanner";
 import "./globals.css";
 
@@ -25,6 +26,7 @@ export default function RootLayout({
         <MSWProvider>
           <ReactQueryProvider>
             <AuthProvider>
+             
               <Header />
               <main className="flex-1">{children}</main>
               <Footer />

@@ -1,147 +1,248 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { User, ShoppingBag, ShieldCheck, FileText, Loader2 } from "lucide-react";
-import { OrderReceiptModal, OrderItem } from "@/components/profile/OrderReceiptModal";
-import { NDPAPrivacySettings } from "@/components/profile/NDPAPrivacySettings";
-import { formatCurrency, formatDate } from "@/lib/utils";
-
-interface UserProfileData {
-  profile: {
-    id: string;
-    fullName: string;
-    email: string;
-    phoneNumber: string;
-    joinedAt: string;
-    ndpaConsent: {
-      marketingConsent: boolean;
-      analyticsConsent: boolean;
-      lastUpdated: string;
-    };
-  };
-  orders: OrderItem[];
-}
+import { useState, useEffect } from "react";
+import Link from "next/link";
+import {
+  Settings,
+  Receipt,
+  Download,
+  ShieldCheck,
+  X,
+  Building2,
+  UserPlus,
+  Loader2,
+} from "lucide-react";
+import { useAuth } from "@/components/shared/AuthProvider";
+import { apiRequest } from "@/lib/api-client";
+import { OrderResponseDto, formatNairaFromMinor } from "@/types/api";
+import { RefundRequestModal } from "@/components/orders/RefundRequestModal";
 
 export default function ProfilePage() {
-  const [data, setData] = useState<UserProfileData | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"ORDERS" | "DETAILS" | "PRIVACY">("ORDERS");
-  const [selectedOrderForReceipt, setSelectedOrderForReceipt] = useState<OrderItem | null>(null);
+  const { user, isLoading } = useAuth();
+  const [orders, setOrders] = useState<OrderResponseDto[]>([]);
+  const [loadingOrders, setLoadingOrders] = useState(false);
+  const [selectedOrder, setSelectedOrder] = useState<OrderResponseDto | null>(null);
+  const [exported, setExported] = useState(false);
 
   useEffect(() => {
-    fetch("/api/v1/user/profile")
-      .then((res) => res.json())
-      .then((res) => {
-        if (res.success) setData(res.data);
-      })
-      .finally(() => setIsLoading(false));
-  }, []);
+    if (!user) {
+      setOrders([]);
+      return;
+    }
+    setLoadingOrders(true);
+    apiRequest<OrderResponseDto[]>("/api/v1/orders")
+      .then((list) => setOrders(Array.isArray(list) ? list : []))
+      .catch(() => setOrders([]))
+      .finally(() => setLoadingOrders(false));
+  }, [user]);
 
-  if (isLoading) {
-    return (
-      <div className="py-20 text-center space-y-3">
-        <Loader2 className="h-8 w-8 animate-spin text-emerald-600 mx-auto" />
-        <p className="text-xs text-slate-500">Loading user profile & order records...</p>
-      </div>
-    );
-  }
+  const displayName = user?.fullName || "Guest User";
+  const displayIdentifier = user?.email || user?.phone || "Not signed in";
 
-  if (!data) {
-    return <div className="py-12 text-center text-xs text-rose-600">Failed to load user profile.</div>;
-  }
+  const handleNdpaExport = async () => {
+    try {
+      const serverData = user ? await apiRequest<unknown>("/api/v1/privacy/export") : null;
+      const payload = serverData || {
+        controller: "Slotty Africa Limited",
+        compliance: "NDPA 2023",
+        preferredName: displayName,
+        companyName: user?.companyName || null,
+        exportedAt: new Date().toISOString(),
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "slotty-ndpa-personal-data.json";
+      a.click();
+      URL.revokeObjectURL(url);
+      setExported(true);
+    } catch {
+      setExported(false);
+    }
+  };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 py-6 pb-12">
-      {/* Header Profile Summary Card */}
-      <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <div className="h-14 w-14 rounded-2xl bg-emerald-100 text-emerald-700 font-extrabold text-xl flex items-center justify-center border border-emerald-200">
-            {data.profile.fullName.charAt(0)}
-          </div>
-          <div className="space-y-0.5">
-            <h1 className="text-xl font-extrabold text-slate-900">{data.profile.fullName}</h1>
-            <p className="text-xs text-slate-500">{data.profile.email} • {data.profile.phoneNumber}</p>
-            <span className="inline-block bg-slate-100 text-slate-600 font-semibold text-[10px] px-2.5 py-0.5 rounded-full mt-1">
-              Member since {formatDate(data.profile.joinedAt)}
-            </span>
-          </div>
-        </div>
+    <div className="min-h-screen bg-slate-50 text-slate-900 py-10 px-4">
+      <div className="max-w-4xl mx-auto space-y-6">
+        {/* Profile Header */}
+        <div className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-mono uppercase text-emerald-700 font-bold">
+                {user ? "Verified Slotty Account" : "Guest Session"}
+              </span>
+              {user?.companyName && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-900 text-[#9ee04a] text-[11px] font-mono font-bold">
+                  <Building2 className="h-3 w-3" />
+                  <span>{user.companyName}</span>
+                </span>
+              )}
+            </div>
 
-        <div className="flex bg-slate-100 p-1 rounded-2xl text-xs font-semibold text-slate-600 self-stretch sm:self-auto justify-around">
-          <button
-            onClick={() => setActiveTab("ORDERS")}
-            className={`px-4 py-2 rounded-xl transition-all ${
-              activeTab === "ORDERS" ? "bg-white text-slate-900 shadow-sm font-bold" : "hover:text-slate-900"
-            }`}
-          >
-            My Orders ({data.orders.length})
-          </button>
-          <button
-            onClick={() => setActiveTab("PRIVACY")}
-            className={`px-4 py-2 rounded-xl transition-all ${
-              activeTab === "PRIVACY" ? "bg-white text-slate-900 shadow-sm font-bold" : "hover:text-slate-900"
-            }`}
-          >
-            NDPA Privacy
-          </button>
-        </div>
-      </div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
+              {isLoading ? "Loading profile..." : displayName}
+            </h1>
 
-      {/* Orders Tab */}
-      {activeTab === "ORDERS" && (
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
-          <div className="p-5 border-b border-slate-100">
-            <h3 className="font-bold text-slate-900 text-base">Purchase History & Receipts</h3>
-            <p className="text-xs text-slate-500">
-              View itemized transaction receipts and downloaded ticket order references.
+            <p className="text-xs font-mono text-slate-500">
+              {displayIdentifier} • NDPA 2023 Protected Profile
             </p>
           </div>
 
-          <div className="divide-y divide-slate-100">
-            {data.orders.map((order) => (
-              <div key={order.orderReference} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-slate-50/50 transition-colors">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-bold text-slate-900">{order.orderReference}</span>
-                    <span className="bg-emerald-50 text-emerald-700 font-bold text-[10px] px-2 py-0.5 rounded-md">
-                      {order.tierName}
-                    </span>
-                  </div>
-                  <h4 className="font-bold text-slate-900 text-sm">{order.eventTitle}</h4>
-                  <p className="text-xs text-slate-500">{formatDate(order.purchasedAt)} • {order.venue}</p>
-                </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {!user && !isLoading && (
+              <Link
+                href="/login"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold uppercase transition-colors"
+              >
+                <UserPlus className="h-4 w-4" />
+                <span>Sign Up / Sign In</span>
+              </Link>
+            )}
 
-                <div className="flex items-center justify-between sm:justify-end gap-4">
-                  {/* Inside src/app/profile/page.tsx line 118 */}
-<div className="text-right">
-  <p className="font-extrabold text-slate-900 text-sm">{formatCurrency(order.totalPrice)}</p>
-  <p className="text-[10px] text-slate-400">incl. 0.5% + ₦50 fee</p>
-</div>
+            {user && (
+              <button
+                type="button"
+                onClick={handleNdpaExport}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-mono font-bold text-slate-900"
+              >
+                <Download className="h-4 w-4 text-emerald-600" />
+                <span>{exported ? "NDPA Archive Downloaded" : "Export NDPA Data"}</span>
+              </button>
+            )}
+
+            <Link
+              href="/settings"
+              aria-label="Edit Profile & Settings"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-emerald-600 text-white text-xs font-mono font-bold uppercase transition-colors"
+            >
+              <Settings className="h-4 w-4" />
+              <span>Edit Details / Settings</span>
+            </Link>
+          </div>
+        </div>
+
+        {/* Live Order History */}
+        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-extrabold text-slate-900">
+              Order History &amp; Digital Receipts
+            </h2>
+            {user && (
+              <div className="rounded-xl bg-slate-900">
+                <RefundRequestModal />
+              </div>
+            )}
+          </div>
+
+          {!user ? (
+            <p className="text-xs text-slate-600">
+              Sign in to view your live ticket orders and official payment receipts.
+            </p>
+          ) : loadingOrders ? (
+            <div className="flex items-center gap-2 text-xs font-mono text-slate-500 py-4">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>Loading your orders...</span>
+            </div>
+          ) : orders.length === 0 ? (
+            <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-600 flex items-center justify-between">
+              <span>No ticket orders found on your account yet.</span>
+              <Link href="/events" className="font-mono font-bold text-emerald-700 hover:underline">
+                Browse Events →
+              </Link>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {orders.map((order) => (
+                <div
+                  key={order.reference}
+                  className="p-4 rounded-xl border border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <p className="text-xs font-mono font-bold text-emerald-700">
+                        ORDER #{order.reference}
+                      </p>
+                      <span className="px-2 py-0.5 rounded bg-slate-200 text-[10px] font-mono font-bold text-slate-800">
+                        {order.status}
+                      </span>
+                    </div>
+                    <p className="text-base font-bold text-slate-900">
+                      {order.eventTitle || "Slotty Event Ticket Order"}
+                    </p>
+                    <p className="text-xs text-slate-600">
+                      {order.ticketCount} ticket(s) • Total: {formatNairaFromMinor(order.totalMinor)}
+                    </p>
+                  </div>
 
                   <button
-                    onClick={() => setSelectedOrderForReceipt(order)}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-3.5 py-2 rounded-xl border border-emerald-200 transition-colors"
+                    type="button"
+                    onClick={() => setSelectedOrder(order)}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-mono font-bold uppercase"
                   >
-                    <FileText className="h-3.5 w-3.5" />
+                    <Receipt className="h-4 w-4 text-[#9ee04a]" />
                     <span>View Receipt</span>
                   </button>
                 </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Itemized Payment Receipt Modal */}
+      {selectedOrder && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="bg-white text-slate-900 rounded-2xl max-w-md w-full p-6 space-y-4 relative shadow-xl">
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={() => setSelectedOrder(null)}
+              className="absolute right-4 top-4 p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <div className="border-b border-slate-200 pb-3">
+              <p className="text-[11px] font-mono uppercase text-slate-500">Official Payment Receipt</p>
+              <h2 className="text-lg font-black text-emerald-600">Slotty Africa Limited</h2>
+              <p className="text-[10px] text-slate-600 mt-0.5">
+                This digital receipt serves as proof of ticket ownership and gate entry authorization.
+              </p>
+            </div>
+
+            <div className="space-y-2 text-xs font-mono">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Ticket Holder:</span>
+                <span className="font-bold">{selectedOrder.buyerName || displayName}</span>
               </div>
-            ))}
+              <div className="flex justify-between">
+                <span className="text-slate-500">Order Reference:</span>
+                <span className="font-bold">{selectedOrder.reference}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Subtotal:</span>
+                <span>{formatNairaFromMinor(selectedOrder.subtotalMinor)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Platform Fee:</span>
+                <span>{formatNairaFromMinor(selectedOrder.feeMinor)}</span>
+              </div>
+              <div className="flex justify-between border-t border-slate-200 pt-2">
+                <span className="text-slate-700 font-bold">Total Paid:</span>
+                <span className="font-bold text-emerald-700">
+                  {formatNairaFromMinor(selectedOrder.totalMinor)}
+                </span>
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-slate-200 flex items-center gap-2 text-[11px] font-mono text-slate-500">
+              <ShieldCheck className="h-4 w-4 text-emerald-600" />
+              <span>Verified 256-Bit SSL Transaction</span>
+            </div>
           </div>
         </div>
       )}
-
-      {/* NDPA Privacy Tab */}
-      {activeTab === "PRIVACY" && (
-        <NDPAPrivacySettings initialConsent={data.profile.ndpaConsent} />
-      )}
-
-      {/* Receipt Modal */}
-      <OrderReceiptModal
-        order={selectedOrderForReceipt}
-        onClose={() => setSelectedOrderForReceipt(null)}
-      />
     </div>
   );
 }

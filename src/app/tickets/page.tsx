@@ -1,118 +1,238 @@
 "use client";
 
-import { useState } from "react";
-import { Ticket, Search } from "lucide-react";
-import { useUserTickets } from "@/hooks/useUserTickets";
-import { DigitalTicket } from "@/types";
-import { TicketCard } from "@/components/tickets/TicketCard";
-import { TicketQrModal } from "@/components/tickets/TicketQrModal";
-import { LoadingSkeleton, EmptyState } from "@/components/shared/States";
+import { useState, useEffect } from "react";
+import Link from "next/link";
+import {
+  QrCode,
+  Download,
+  CalendarPlus,
+  MapPin,
+  Calendar,
+  Loader2,
+  X,
+  ShieldCheck,
+  Ticket,
+} from "lucide-react";
+import { API_BASE_URL, apiRequest, getStoredTokens } from "@/lib/api-client";
+import { useAuth } from "@/components/shared/AuthProvider";
+import { TicketDetailDto, TicketDto, formatNairaFromMinor } from "@/types/api";
 
 export default function MyTicketsPage() {
-  const { data: tickets, isLoading, isError } = useUserTickets();
-  const [selectedTicket, setSelectedTicket] = useState<DigitalTicket | null>(null);
-  const [filterQuery, setFilterQuery] = useState("");
-  const [activeTab, setActiveTab] = useState<"UPCOMING" | "PAST">("UPCOMING");
+  const { user, isLoading: authLoading } = useAuth();
+  const [tickets, setTickets] = useState<TicketDto[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [activeTicket, setActiveTicket] = useState<TicketDetailDto | null>(null);
+  const [loadingQr, setLoadingQr] = useState(false);
 
-  const filteredTickets = (tickets || []).filter((ticket) => {
-    const matchesSearch =
-      ticket.eventTitle.toLowerCase().includes(filterQuery.toLowerCase()) ||
-      ticket.orderReference.toLowerCase().includes(filterQuery.toLowerCase());
+  useEffect(() => {
+    if (authLoading) return;
+    if (!user) {
+      setTickets([]);
+      setLoading(false);
+      return;
+    }
 
-    const isPast = new Date(ticket.startDate) < new Date();
-    return matchesSearch && (activeTab === "UPCOMING" ? !isPast : isPast);
-  });
+    setLoading(true);
+    apiRequest<TicketDto[]>("/api/v1/tickets")
+      .then((list) => setTickets(Array.isArray(list) ? list : []))
+      .catch(() => setTickets([]))
+      .finally(() => setLoading(false));
+  }, [user, authLoading]);
+
+  const handleOpenQr = async (ticketId: string) => {
+    setLoadingQr(true);
+    try {
+      const detail = await apiRequest<TicketDetailDto>(
+        `/api/v1/tickets/${encodeURIComponent(ticketId)}`
+      );
+      setActiveTicket(detail);
+    } finally {
+      setLoadingQr(false);
+    }
+  };
+
+  const handleAuthenticatedDownload = async (ticketId: string, kind: "pdf" | "calendar.ics") => {
+    const { accessToken } = getStoredTokens();
+    const res = await fetch(`${API_BASE_URL}/api/v1/tickets/${encodeURIComponent(ticketId)}/${kind}`, {
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+    });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = kind === "pdf" ? `slotty-ticket-${ticketId}.pdf` : `slotty-event-${ticketId}.ics`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8 py-6 pb-12">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Ticket className="h-6 w-6 text-emerald-600" />
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">My Tickets</h1>
+    <div className="min-h-screen bg-[#070707] text-white py-10 px-4">
+      <div className="max-w-5xl mx-auto space-y-8">
+        <div className="border-b border-white/10 pb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <p className="text-xs font-mono uppercase tracking-widest text-[#9ee04a]">
+              Cryptographic Entry Wallet
+            </p>
+            <h1 className="text-3xl font-black tracking-tight mt-1">My Tickets</h1>
           </div>
-          <p className="text-xs sm:text-sm text-slate-600">
-            Access your secure QR entry passes for upcoming hosted events.
-          </p>
+
+          <Link
+            href="/events"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#9ee04a] text-black text-xs font-mono font-extrabold uppercase"
+          >
+            <Ticket className="h-4 w-4" />
+            <span>Browse More Events</span>
+          </Link>
         </div>
 
-        {/* Tab Filters */}
-        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 self-start sm:self-auto">
-          <button
-            onClick={() => setActiveTab("UPCOMING")}
-            className={`px-4 py-1.5 text-xs font-bold rounded-lg transition-all ${
-              activeTab === "UPCOMING"
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            Upcoming
-          </button>
-          <button
-            onClick={() => setActiveTab("PAST")}
-            className={`px-4 py-1.5 text-xs font-bold rounded-lg transition-all ${
-              activeTab === "PAST"
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            Past Events
-          </button>
-        </div>
+        {!user && !authLoading ? (
+          <div className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-10 text-center space-y-4">
+            <p className="text-base font-bold">Sign in to access your QR ticket passes</p>
+            <Link
+              href="/login"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#9ee04a] text-black text-xs font-mono font-extrabold uppercase"
+            >
+              Sign In / Verify Email
+            </Link>
+          </div>
+        ) : loading ? (
+          <div className="py-16 flex items-center justify-center gap-2 font-mono text-xs text-white/60">
+            <Loader2 className="h-5 w-5 animate-spin text-[#9ee04a]" />
+            <span>Loading your QR passes...</span>
+          </div>
+        ) : tickets.length === 0 ? (
+          <div className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-10 text-center space-y-3">
+            <p className="text-lg font-bold">No tickets issued yet</p>
+            <p className="text-xs text-white/60">
+              Tickets you reserve or purchase will appear here with instant gate QR codes.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {tickets.map((t) => (
+              <div
+                key={t.id}
+                className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 flex flex-col justify-between gap-5"
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-mono font-bold text-[#9ee04a]">#{t.id}</span>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase ${
+                        t.status === "VALID"
+                          ? "bg-[#9ee04a]/20 text-[#9ee04a]"
+                          : "bg-white/10 text-white/60"
+                      }`}
+                    >
+                      {t.status}
+                    </span>
+                  </div>
+
+                  <h2 className="text-lg font-extrabold text-white">{t.event.title}</h2>
+
+                  <div className="text-xs text-white/70 space-y-1">
+                    <p className="font-mono text-white">
+                      {t.ticketTypeName} • {formatNairaFromMinor(t.unitPriceMinor)}
+                    </p>
+                    <p className="flex items-center gap-1.5">
+                      <Calendar className="h-3.5 w-3.5 text-[#9ee04a]" />
+                      <span>
+                        {new Date(t.event.startAt).toLocaleString("en-NG", {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        })}
+                      </span>
+                    </p>
+                    <p className="flex items-center gap-1.5">
+                      <MapPin className="h-3.5 w-3.5 text-[#9ee04a]" />
+                      <span>
+                        {t.event.isVirtual
+                          ? "Virtual Event"
+                          : [t.event.venueName, t.event.city].filter(Boolean).join(", ")}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-white/10">
+                  <button
+                    type="button"
+                    disabled={loadingQr}
+                    onClick={() => handleOpenQr(t.id)}
+                    className="flex-1 py-2.5 px-3 rounded-xl bg-[#9ee04a] hover:bg-[#b2ee62] text-black text-xs font-mono font-extrabold uppercase flex items-center justify-center gap-1.5"
+                  >
+                    <QrCode className="h-4 w-4" />
+                    <span>Show Gate QR</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleAuthenticatedDownload(t.id, "pdf")}
+                    title="Download PDF Ticket"
+                    className="p-2.5 rounded-xl border border-white/15 bg-white/5 hover:border-[#9ee04a] text-white"
+                  >
+                    <Download className="h-4 w-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleAuthenticatedDownload(t.id, "calendar.ics")}
+                    title="Add to Calendar"
+                    className="p-2.5 rounded-xl border border-white/15 bg-white/5 hover:border-[#9ee04a] text-white"
+                  >
+                    <CalendarPlus className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* Search Bar */}
-      <div className="relative">
-        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-        <input
-          type="text"
-          value={filterQuery}
-          onChange={(e) => setFilterQuery(e.target.value)}
-          placeholder="Filter by event name or order reference..."
-          className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600 bg-white"
-        />
-      </div>
+      {/* Signed QR Pass Modal */}
+      {activeTicket && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="bg-[#0f0f0f] border border-[#9ee04a]/50 text-white rounded-2xl max-w-sm w-full p-6 space-y-5 relative">
+            <button
+              type="button"
+              aria-label="Close QR pass"
+              onClick={() => setActiveTicket(null)}
+              className="absolute right-4 top-4 p-1.5 rounded-lg text-white/60 hover:bg-white/10"
+            >
+              <X className="h-5 w-5" />
+            </button>
 
-      {/* Ticket List States */}
-      {isLoading && <LoadingSkeleton />}
+            <div className="space-y-1">
+              <p className="text-[11px] font-mono uppercase text-[#9ee04a]">
+                {activeTicket.ticketTypeName}
+              </p>
+              <h2 className="text-lg font-extrabold">{activeTicket.event.title}</h2>
+              <p className="text-xs font-mono text-white/60">Holder: {activeTicket.holderName}</p>
+            </div>
 
-      {isError && (
-        <div className="rounded-xl bg-red-50 border border-red-200 p-4 text-xs text-red-700">
-          Failed to load your digital tickets. Please try refreshing.
+            <div className="bg-white p-4 rounded-2xl flex items-center justify-center">
+              <img
+                src={activeTicket.qrImageDataUrl}
+                alt={`QR code for ${activeTicket.id}`}
+                className="w-56 h-56 object-contain"
+              />
+            </div>
+
+            <div className="p-3 rounded-xl bg-black/60 border border-white/10 text-center space-y-1">
+              <p className="text-[10px] font-mono uppercase text-white/50">Signed QR Payload</p>
+              <p className="text-xs font-mono text-[#9ee04a] break-all select-all">
+                {activeTicket.qrPayload}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-center gap-2 text-[11px] font-mono text-white/50">
+              <ShieldCheck className="h-4 w-4 text-[#9ee04a]" />
+              <span>Single-Entry Anti-Passback Token</span>
+            </div>
+          </div>
         </div>
       )}
-
-      {!isLoading && !isError && filteredTickets.length === 0 && (
-        <EmptyState
-          title="No digital tickets found"
-          description={
-            filterQuery
-              ? "No tickets match your search query."
-              : activeTab === "UPCOMING"
-              ? "You don't have any upcoming event tickets yet. Explore upcoming events to get started!"
-              : "No past event history available."
-          }
-        />
-      )}
-
-      {!isLoading && !isError && filteredTickets.length > 0 && (
-        <div className="grid grid-cols-1 gap-4">
-          {filteredTickets.map((ticket) => (
-            <TicketCard
-              key={ticket.id}
-              ticket={ticket}
-              onSelect={(t) => setSelectedTicket(t)}
-            />
-          ))}
-        </div>
-      )}
-
-      {/* QR Modal */}
-      <TicketQrModal
-        ticket={selectedTicket}
-        onClose={() => setSelectedTicket(null)}
-      />
     </div>
   );
 }

@@ -1,4 +1,3 @@
-// playwright.config.ts
 import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
@@ -17,11 +16,14 @@ export default defineConfig({
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
     },
+    {
+      name: "Mobile Chrome",
+      use: { ...devices["Pixel 5"] },
+    },
   ],
   webServer: {
     command: "npm run dev",
     url: "http://localhost:3000",
     reuseExistingServer: !process.env.CI,
-    timeout: 120 * 1000,
   },
 });

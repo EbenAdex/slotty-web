@@ -1,9 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { BarChart3, Loader2 } from "lucide-react";
-import { EventAnalyticsView } from "@/components/analytics/EventAnalyticsView";
 import { fetchEventAnalyticsApi, fetchEventAttendeesApi, EventAnalyticsData, AttendeeRecord } from "@/services/analytics";
+
+const EventAnalyticsView = dynamic(
+  () => import("@/components/analytics/EventAnalyticsView").then((mod) => mod.EventAnalyticsView),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-64 bg-slate-900 border border-slate-800 rounded-2xl animate-pulse flex flex-col items-center justify-center space-y-2 text-slate-500">
+        <Loader2 className="h-6 w-6 animate-spin text-emerald-500" />
+        <span className="text-xs font-mono">Loading chart engine & attendee data...</span>
+      </div>
+    ),
+  }
+);
 
 export default function AnalyticsPage() {
   const [analytics, setAnalytics] = useState<EventAnalyticsData | null>(null);

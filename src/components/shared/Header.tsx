@@ -48,7 +48,8 @@ export function Header() {
     };
   }, [mobileOpen]);
 
-  const avatarInitial = user?.fullName?.trim()?.[0]?.toUpperCase() || "A";
+  const displayName =
+    user?.fullName?.trim() || user?.email?.split("@")[0] || user?.phone || "Account";
 
   return (
     <>
@@ -85,26 +86,27 @@ export function Header() {
             })}
           </nav>
 
-          {/* Right Controls: Auth State (Log In / Sign Up / User Avatar & Settings) + Hamburger */}
+          {/* Right Controls: Auth State (Log In / Sign Up / User Full Name & Settings) + Hamburger */}
           <div className="flex items-center gap-2.5">
             {isLoading ? (
-              <div className="h-8 w-20 rounded-full bg-white/5 animate-pulse" />
+              <div className="h-8 w-24 rounded-full bg-white/5 animate-pulse" />
             ) : user ? (
               <>
                 <Link
                   href="/profile"
                   aria-label="User Profile"
-                  title="User Profile"
-                  className="flex h-8 w-8 items-center justify-center rounded-full border border-[#9ee04a]/50 bg-[#9ee04a]/15 font-mono text-xs font-bold text-[#9ee04a] transition-colors hover:bg-[#9ee04a] hover:text-black"
+                  title={user.fullName || user.email || "User Profile"}
+                  className="inline-flex items-center gap-2 rounded-full border border-[#9ee04a]/60 bg-[#9ee04a]/10 px-3.5 py-1.5 font-mono text-xs font-bold text-[#9ee04a] transition-colors hover:bg-[#9ee04a] hover:text-black"
                 >
-                  {avatarInitial}
+                  <span className="h-2 w-2 rounded-full bg-current shrink-0" />
+                  <span className="max-w-[120px] sm:max-w-[180px] truncate">{displayName}</span>
                 </Link>
 
                 <Link
                   href="/settings"
                   aria-label="Settings"
                   title="Settings & Workspace Tools"
-                  className={`flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-colors ${
                     pathname === "/settings"
                       ? "border-[#9ee04a] bg-[#9ee04a] text-black"
                       : "border-white/20 bg-white/5 text-white hover:border-[#9ee04a] hover:text-[#9ee04a]"
@@ -205,12 +207,11 @@ export function Header() {
               <>
                 <Link
                   href="/profile"
-                  className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-mono font-bold uppercase tracking-wider text-white hover:bg-white/10 hover:text-[#9ee04a]"
+                  title={user.fullName || user.email || "My Profile"}
+                  className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-xs font-mono font-bold text-[#9ee04a] hover:bg-white/10"
                 >
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full border border-[#9ee04a]/50 bg-[#9ee04a]/15 text-[11px] text-[#9ee04a]">
-                    {avatarInitial}
-                  </span>
-                  <span className="truncate">{user.fullName}</span>
+                  <span className="h-2 w-2 rounded-full bg-[#9ee04a] shrink-0" />
+                  <span className="truncate">{displayName}</span>
                 </Link>
                 <Link
                   href="/settings"

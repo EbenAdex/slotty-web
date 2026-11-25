@@ -92,7 +92,8 @@ export class JwtAuthGuard implements CanActivate {
   private extractToken(req: AuthenticatedRequest): string | undefined {
     const header = req.headers.authorization;
     if (!header) return undefined;
-    const [scheme, value] = header.split(' ');
-    return scheme?.toLowerCase() === 'bearer' && value ? value : undefined;
+    // Tolerate extra whitespace (e.g. a token pasted with a leading space or newline).
+    const match = /^bearer\s+(\S+)\s*$/i.exec(header.trim());
+    return match?.[1];
   }
 }

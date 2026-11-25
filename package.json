@@ -3,10 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "node init && next dev",
-    "build": "node init && next build",
-    "start": "node init && next start",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
     "lint": "next lint",
+    "analyze": "cross-env ANALYZE=true next build --webpack",
     "test:e2e": "playwright test"
   },
   "dependencies": {
@@ -31,12 +32,14 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@next/bundle-analyzer": "^16.4.6",
     "@playwright/test": "^1.65.0",
     "@tailwindcss/postcss": "^4.3.4",
     "@tailwindcss/turbopack": "^4",
     "@types/node": "^20.19.43",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "cross-env": "^10.1.0",
     "eslint": "^9",
     "eslint-config-next": "16.4.5",
     "msw": "^3.0.3",

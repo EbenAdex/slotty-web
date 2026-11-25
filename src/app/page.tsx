@@ -1,8 +1,9 @@
-/* eslint-disable @next/next/no-img-element */
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
+import Image from "next/image";
+import { JetBrains_Mono } from "next/font/google";
 import {
   Search,
   MapPin,
@@ -15,11 +16,17 @@ import {
   Zap,
   CheckCircle2,
   SlidersHorizontal,
+  Loader2,
 } from "lucide-react";
-import { MOCK_EVENTS } from "@/lib/eventsStore";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { apiRequest } from "@/lib/api-client";
+import { formatNairaFromMinor } from "@/types/api";
 
-const CATEGORIES = [
+const mono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "700", "800"],
+});
+
+const DEFAULT_CATEGORIES = [
   { id: "ALL", label: "All Events", icon: Sparkles },
   { id: "Concert & Festival", label: "Concerts & Raves", icon: Zap },
   { id: "Nightlife & Party", label: "Nightlife", icon: TrendingUp },
@@ -27,263 +34,567 @@ const CATEGORIES = [
   { id: "Culture & Arts", label: "Culture & Arts", icon: Calendar },
 ];
 
+const DEFAULT_CITIES = ["Lagos", "Abuja", "Port Harcourt", "Ibadan"];
+
+interface LiveEventListItem {
+  id: string;
+  slug: string;
+  title: string;
+  bannerUrl?: string | null;
+  category?: string | { name?: string; slug?: string } | null;
+  city?: string | null;
+  venueName?: string | null;
+  venue?: { name?: string; city?: string } | null;
+  startAt?: string;
+  startDate?: string;
+  startTime?: string;
+  minPriceMinor?: number;
+  minPrice?: number;
+  ticketTypes?: { priceMinor: number; remaining?: number; capacity?: number }[];
+  totalCapacity?: number;
+  ticketsSold?: number;
+  status?: string;
+}
+
+/**
+ * Shared look with the footer: stamp-style perforated edges, circular
+ * notches, paper grain and a grayscale crowd photo.
+ *
+ * Put your crowd photo at: public/images/footer-crowd.jpg
+ */
+const css = `
+.slotty-ticket{
+  --notch:16px;
+  --stub:140px;
+  --stubH:56px;
+  --div:
+    radial-gradient(circle var(--notch) at var(--stub) 0, transparent calc(var(--notch) - 1px), #000 var(--notch)),
+    radial-gradient(circle var(--notch) at var(--stub) 100%, transparent calc(var(--notch) - 1px), #000 var(--notch));
+  --mk:
+    radial-gradient(circle at 50% 0, transparent 3px, #000 3.5px),
+    radial-gradient(circle at 50% 100%, transparent 3px, #000 3.5px),
+    radial-gradient(circle at 0 50%, transparent 3px, #000 3.5px),
+    radial-gradient(circle at 100% 50%, transparent 3px, #000 3.5px),
+    radial-gradient(circle 16px at 0 0, transparent 15px, #000 16px),
+    radial-gradient(circle 16px at 100% 0, transparent 15px, #000 16px),
+    radial-gradient(circle 16px at 0 100%, transparent 15px, #000 16px),
+    radial-gradient(circle 16px at 100% 100%, transparent 15px, #000 16px),
+    var(--div);
+  -webkit-mask-image: var(--mk);
+  mask-image: var(--mk);
+  -webkit-mask-size: 13px 100%, 13px 100%, 100% 13px, 100% 13px, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%;
+  mask-size: 13px 100%, 13px 100%, 100% 13px, 100% 13px, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%;
+  -webkit-mask-repeat: repeat-x, repeat-x, repeat-y, repeat-y, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat;
+  mask-repeat: repeat-x, repeat-x, repeat-y, repeat-y, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat;
+  -webkit-mask-position: 0 0;
+  mask-position: 0 0;
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+@media (max-width:767px){
+  .slotty-ticket{
+    --div:
+      radial-gradient(circle var(--notch) at 0 var(--stubH), transparent calc(var(--notch) - 1px), #000 var(--notch)),
+      radial-gradient(circle var(--notch) at 100% var(--stubH), transparent calc(var(--notch) - 1px), #000 var(--notch));
+  }
+}
+.slotty-card{
+  --tearY:168px;
+  --n:12px;
+  --mk:
+    radial-gradient(circle at 50% 0, transparent 3px, #000 3.5px),
+    radial-gradient(circle at 50% 100%, transparent 3px, #000 3.5px),
+    radial-gradient(circle at 0 50%, transparent 3px, #000 3.5px),
+    radial-gradient(circle at 100% 50%, transparent 3px, #000 3.5px),
+    radial-gradient(circle var(--n) at 0 var(--tearY), transparent calc(var(--n) - 1px), #000 var(--n)),
+    radial-gradient(circle var(--n) at 100% var(--tearY), transparent calc(var(--n) - 1px), #000 var(--n));
+  -webkit-mask-image: var(--mk);
+  mask-image: var(--mk);
+  -webkit-mask-size: 13px 100%, 13px 100%, 100% 13px, 100% 13px, 100% 100%, 100% 100%;
+  mask-size: 13px 100%, 13px 100%, 100% 13px, 100% 13px, 100% 100%, 100% 100%;
+  -webkit-mask-repeat: repeat-x, repeat-x, repeat-y, repeat-y, no-repeat, no-repeat;
+  mask-repeat: repeat-x, repeat-x, repeat-y, repeat-y, no-repeat, no-repeat;
+  -webkit-mask-position: 0 0;
+  mask-position: 0 0;
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+.slotty-grain{position:relative;isolation:isolate}
+.slotty-grain::before{
+  content:"";position:absolute;inset:0;pointer-events:none;opacity:.35;mix-blend-mode:multiply;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+.slotty-photo{
+  background:
+    radial-gradient(60% 50% at 25% 10%, rgba(255,255,255,.18), transparent 70%),
+    radial-gradient(40% 40% at 80% 5%, rgba(255,255,255,.12), transparent 70%),
+    url("/images/footer-crowd.jpg") center / cover no-repeat,
+    #0b0b0b;
+  filter:grayscale(1) contrast(1.15) brightness(.6);
+}
+.no-scrollbar{-ms-overflow-style:none;scrollbar-width:none}
+.no-scrollbar::-webkit-scrollbar{display:none}
+`;
+
+function dateChip(startIso?: string) {
+  if (!startIso) return { day: "", month: "" };
+  const d = new Date(startIso);
+  if (isNaN(d.getTime())) return { day: "", month: "" };
+  return {
+    day: d.toLocaleDateString("en-GB", { day: "2-digit" }),
+    month: d.toLocaleDateString("en-GB", { month: "short" }).toUpperCase(),
+  };
+}
+
+function formatEventDateAndTime(event: LiveEventListItem) {
+  const raw = event.startAt || event.startDate;
+  if (!raw) return "Date TBA";
+  const d = new Date(raw);
+  if (isNaN(d.getTime())) return raw;
+
+  const datePart = d.toLocaleDateString("en-NG", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+
+  const timePart =
+    event.startTime ||
+    d.toLocaleTimeString("en-NG", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+  return `${datePart} • ${timePart}`;
+}
+
+function getCategoryLabel(category: LiveEventListItem["category"]): string {
+  if (!category) return "Experience";
+  if (typeof category === "string") return category;
+  return category.name || category.slug || "Experience";
+}
+
+function getLowestPriceMinor(event: LiveEventListItem): number {
+  if (Array.isArray(event.ticketTypes) && event.ticketTypes.length > 0) {
+    return Math.min(...event.ticketTypes.map((t) => t.priceMinor || 0));
+  }
+  if (typeof event.minPriceMinor === "number") return event.minPriceMinor;
+  if (typeof event.minPrice === "number") return Math.round(event.minPrice * 100);
+  return 0;
+}
+
 export default function HomePage() {
+  const [events, setEvents] = useState<LiveEventListItem[]>([]);
+  const [cities, setCities] = useState<string[]>(DEFAULT_CITIES);
+  const [loading, setLoading] = useState(true);
+
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("ALL");
   const [selectedCity, setSelectedCity] = useState("ALL");
 
-  const filteredEvents = MOCK_EVENTS.filter((event) => {
-    const matchesSearch =
-      event.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      event.venueName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      event.city.toLowerCase().includes(searchQuery.toLowerCase());
+  useEffect(() => {
+    let active = true;
 
-    const matchesCategory =
-      selectedCategory === "ALL" || event.category === selectedCategory;
+    async function loadLiveCatalog() {
+      try {
+        const [eventsRes, citiesRes] = await Promise.all([
+          apiRequest<LiveEventListItem[] | { items: LiveEventListItem[] }>("/api/v1/events", {
+            skipAuth: true,
+          }).catch(() => []),
+          apiRequest<string[] | { cities: string[] }>("/api/v1/events/cities", {
+            skipAuth: true,
+          }).catch(() => []),
+        ]);
 
-    const matchesCity =
-      selectedCity === "ALL" || event.city.toLowerCase() === selectedCity.toLowerCase();
+        if (!active) return;
 
-    return matchesSearch && matchesCategory && matchesCity;
-  });
+        const list = Array.isArray(eventsRes) ? eventsRes : eventsRes?.items || [];
+        setEvents(list);
+
+        const cityList = Array.isArray(citiesRes) ? citiesRes : citiesRes?.cities || [];
+        if (cityList.length > 0) {
+          setCities(cityList);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadLiveCatalog();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const filteredEvents = useMemo(() => {
+    return events.filter((event) => {
+      const venue = event.venue?.name || event.venueName || "";
+      const city = event.venue?.city || event.city || "";
+      const categoryName = getCategoryLabel(event.category);
+
+      const q = searchQuery.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        event.title.toLowerCase().includes(q) ||
+        venue.toLowerCase().includes(q) ||
+        city.toLowerCase().includes(q);
+
+      const matchesCategory =
+        selectedCategory === "ALL" ||
+        categoryName.toLowerCase() === selectedCategory.toLowerCase();
+
+      const matchesCity =
+        selectedCity === "ALL" || city.toLowerCase() === selectedCity.toLowerCase();
+
+      return matchesSearch && matchesCategory && matchesCity;
+    });
+  }, [events, searchQuery, selectedCategory, selectedCity]);
+
+  const fieldLabel = `${mono.className} mb-1.5 block text-[11px] uppercase tracking-wider text-black/60`;
+  // 16px text on phones stops iOS from zooming into inputs
+  const fieldBase = `${mono.className} min-h-[48px] w-full rounded-[4px] border border-black/70 bg-black/5 px-4 py-3 text-base text-black placeholder-black/50 focus:outline-none focus:ring-2 focus:ring-black/60 sm:text-sm`;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 selection:bg-emerald-500 selection:text-white">
-      {/* Dynamic Background Glow Elements */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-7xl h-[420px] bg-gradient-to-b from-emerald-600/15 via-emerald-900/5 to-transparent blur-3xl pointer-events-none" />
+    <div className="min-h-screen bg-[#070707] text-white selection:bg-[#9ee04a] selection:text-black">
+      <style dangerouslySetInnerHTML={{ __html: css }} />
 
-      {/* Hero Section */}
-      <section className="relative pt-12 pb-16 px-4 max-w-6xl mx-auto space-y-8 text-center sm:text-left">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6">
-          <div className="space-y-4 max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-bold backdrop-blur-md">
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>Self-Service Event Discovery & Verified Ticketing</span>
-            </div>
-            <h1 className="text-4xl sm:text-6xl font-black tracking-tight text-white leading-[1.1]">
-              Discover unforgettable experiences across <span className="text-emerald-400">Nigeria</span>.
+      {/* Hero */}
+      <section className="relative isolate overflow-hidden">
+        <div className="slotty-photo absolute inset-0 -z-20" aria-hidden="true" />
+        <div
+          className="absolute inset-0 -z-10 bg-gradient-to-b from-black/50 via-black/30 to-[#070707]"
+          aria-hidden="true"
+        />
+
+        <div className="mx-auto max-w-6xl px-4 pb-10 pt-8 sm:px-6 sm:pb-14 sm:pt-12">
+          <div className="max-w-3xl space-y-4">
+            <span
+              className={`${mono.className} inline-flex items-center gap-2 border border-white/20 bg-black/60 px-3 py-1.5 text-[10px] uppercase tracking-widest text-white sm:text-[11px]`}
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[#9ee04a]" />
+              Self-service event discovery &amp; verified ticketing
+            </span>
+            <h1
+              className={`${mono.className} text-[2rem] font-extrabold uppercase leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl`}
+            >
+              Discover unforgettable experiences across <span className="text-[#9ee04a]">Nigeria.</span>
             </h1>
-            <p className="text-sm sm:text-base text-slate-400 font-normal max-w-xl">
-              Lock in real-time tickets with instant QR delivery, hard capacity limit guarantees, and zero hidden checkout fees.
+            <p className="max-w-xl text-sm leading-relaxed text-white/70 sm:text-base">
+              Lock in real-time tickets with instant QR delivery, hard capacity limit guarantees, and zero hidden
+              checkout fees.
             </p>
           </div>
 
-          {/* Host Fast-Track Card */}
-          <div className="bg-slate-900/80 border border-slate-800 p-5 rounded-3xl backdrop-blur-xl max-w-sm w-full space-y-3 shadow-2xl text-left">
-            <div className="flex items-center gap-2 text-xs font-bold text-emerald-400">
-              <Zap className="h-4 w-4" />
-              <span>Hosting an Event?</span>
+          {/* Search ticket */}
+          <div className="slotty-ticket mt-8 grid sm:mt-10 md:grid-cols-[140px_1fr]">
+            <div className="slotty-grain flex h-[56px] items-center justify-center gap-3 bg-[#9ee04a] px-4 text-[#0b0b0b] md:h-auto md:flex-col md:py-8">
+              <Search className="h-6 w-6 md:h-12 md:w-12" strokeWidth={1.75} aria-hidden="true" />
+              <p className={`${mono.className} text-lg font-extrabold uppercase tracking-[0.12em] md:text-xl`}>Find</p>
             </div>
-            <p className="text-xs text-slate-300">
-              Pass our 1-minute <strong>Vibe Check</strong> verification to unlock live ticketing, payout settlements, and gate scanners.
-            </p>
+
+            <div className="slotty-grain border-t border-dashed border-black/50 bg-[#cbc6c5] p-5 text-[#0b0b0b] sm:p-6 md:border-l md:border-t-0">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
+                <div className="sm:col-span-6">
+                  <label htmlFor="event-search" className={fieldLabel}>
+                    Search
+                  </label>
+                  <input
+                    id="event-search"
+                    type="search"
+                    placeholder="Events, artists or venues..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className={fieldBase}
+                  />
+                </div>
+
+                <div className="sm:col-span-4">
+                  <label htmlFor="event-city" className={fieldLabel}>
+                    City
+                  </label>
+                  <select
+                    id="event-city"
+                    value={selectedCity}
+                    onChange={(e) => setSelectedCity(e.target.value)}
+                    className={`${fieldBase} appearance-none`}
+                  >
+                    <option value="ALL">All Locations (Nigeria)</option>
+                    {cities.map((city) => (
+                      <option key={city} value={city}>
+                        {city}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-end sm:col-span-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setSelectedCategory("ALL");
+                      setSelectedCity("ALL");
+                    }}
+                    className={`${mono.className} flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[4px] border border-black bg-transparent px-4 py-3 text-xs font-bold uppercase tracking-wider transition-colors hover:bg-black hover:text-[#9ee04a]`}
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    <span>Reset</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Host fast-track */}
+          <div className="mt-6 flex flex-col gap-4 border border-dashed border-[#9ee04a]/60 bg-black/60 p-5 backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1.5">
+              <div className={`${mono.className} flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#9ee04a]`}>
+                <Zap className="h-4 w-4" />
+                <span>Hosting an event?</span>
+              </div>
+              <p className="max-w-xl text-xs leading-relaxed text-white/70 sm:text-sm">
+                Pass our 1-minute <strong className="text-white">Vibe Check</strong> verification to unlock live
+                ticketing, payout settlements, and gate scanners.
+              </p>
+            </div>
             <Link
               href="/host"
-              className="w-full inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 px-4 rounded-xl text-xs transition-all shadow-lg"
+              className={`${mono.className} inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[4px] border border-black bg-[#9ee04a] px-5 py-3 text-xs font-bold uppercase tracking-wider text-black transition-colors hover:bg-[#b2ee62] sm:w-auto sm:flex-shrink-0`}
             >
-              <span>Get Host Verification</span>
+              <span>Get host verification</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
         </div>
-
-        {/* Floating Search & Filter Bar */}
-        <div className="bg-slate-900/90 border border-slate-800 p-3 sm:p-4 rounded-3xl shadow-2xl backdrop-blur-2xl grid grid-cols-1 sm:grid-cols-12 gap-3 text-xs">
-          {/* Keyword Search */}
-          <div className="sm:col-span-6 relative flex items-center">
-            <Search className="absolute left-4 h-4 w-4 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search events, artists, or venues..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-11 pr-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-white placeholder-slate-500 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
-            />
-          </div>
-
-          {/* City Location Filter */}
-          <div className="sm:col-span-4 relative flex items-center">
-            <MapPin className="absolute left-4 h-4 w-4 text-slate-400" />
-            <select
-              value={selectedCity}
-              onChange={(e) => setSelectedCity(e.target.value)}
-              className="w-full pl-11 pr-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/50 appearance-none"
-            >
-              <option value="ALL">All Locations (Nigeria)</option>
-              <option value="Lagos">Lagos</option>
-              <option value="Abuja">Abuja</option>
-              <option value="Port Harcourt">Port Harcourt</option>
-              <option value="Ibadan">Ibadan</option>
-            </select>
-          </div>
-
-          {/* Filter Status Reset */}
-          <div className="sm:col-span-2 flex items-center">
-            <button
-              onClick={() => {
-                setSearchQuery("");
-                setSelectedCategory("ALL");
-                setSelectedCity("ALL");
-              }}
-              className="w-full py-3 px-4 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs transition-colors flex items-center justify-center gap-1.5"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>Reset</span>
-            </button>
-          </div>
-        </div>
       </section>
 
-      {/* Category Selection Tabs */}
-      <section className="max-w-6xl mx-auto px-4 pb-8 overflow-x-auto no-scrollbar">
-        <div className="flex items-center gap-2.5 min-w-max">
-          {CATEGORIES.map((cat) => {
-            const Icon = cat.icon;
-            const isSelected = selectedCategory === cat.id;
-
-            return (
-              <button
-                key={cat.id}
-                onClick={() => setSelectedCategory(cat.id)}
-                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-bold transition-all border ${
-                  isSelected
-                    ? "bg-emerald-500 text-slate-950 border-emerald-400 shadow-lg shadow-emerald-500/20"
-                    : "bg-slate-900/60 text-slate-400 border-slate-800 hover:border-slate-700 hover:text-slate-200"
-                }`}
-              >
-                <Icon className={`h-3.5 w-3.5 ${isSelected ? "text-slate-950" : "text-emerald-400"}`} />
-                <span>{cat.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Main Event Showcase Grid */}
-      <section className="max-w-6xl mx-auto px-4 pb-20 space-y-6">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-          <div>
-            <h2 className="text-xl font-extrabold text-white tracking-tight">Upcoming Events</h2>
-            <p className="text-xs text-slate-400">
-              Showing {filteredEvents.length} verified event{filteredEvents.length === 1 ? "" : "s"}
-            </p>
-          </div>
-
-          <span className="text-xs font-bold text-emerald-400 bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20">
-            Hard Capacity Protection Active
-          </span>
-        </div>
-
-        {filteredEvents.length === 0 ? (
-          <div className="py-20 text-center bg-slate-900/50 rounded-3xl border border-slate-800 space-y-3">
-            <Ticket className="h-10 w-10 text-slate-600 mx-auto" />
-            <h3 className="font-bold text-slate-300 text-base">No events found matching your search</h3>
-            <p className="text-xs text-slate-500">Try adjusting your category pills or search keywords.</p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filteredEvents.map((event) => {
-              const capacityPercent = Math.round((event.ticketsSold / event.totalCapacity) * 100);
-              const lowestPrice = Math.min(...event.ticketTiers.map((t) => t.price));
+      {/* Category tabs */}
+      <section className="mx-auto max-w-6xl px-4 pb-6 pt-2 sm:px-6">
+        <div
+          className="no-scrollbar -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0"
+          role="tablist"
+          aria-label="Event categories"
+        >
+          <div className="flex w-max border border-white/10 bg-black/60">
+            {DEFAULT_CATEGORIES.map((cat) => {
+              const Icon = cat.icon;
+              const isSelected = selectedCategory === cat.id;
 
               return (
-                <Link
-                  key={event.id}
-                  href={`/events/${event.slug}`}
-                  className="group bg-slate-900/70 rounded-3xl border border-slate-800/80 overflow-hidden hover:border-emerald-500/50 hover:shadow-2xl hover:shadow-emerald-500/10 transition-all duration-300 flex flex-col"
+                <button
+                  key={cat.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => setSelectedCategory(cat.id)}
+                  className={`${mono.className} flex min-h-[48px] items-center gap-2 px-4 py-3 text-[11px] font-bold uppercase tracking-wider transition-colors ${
+                    isSelected
+                      ? "bg-[#9ee04a] text-black"
+                      : "bg-black text-white hover:bg-white/10"
+                  }`}
                 >
-                  {/* Event Cover Image */}
-                  <div className="relative aspect-[16/10] overflow-hidden bg-slate-950">
-                    <img
-                      src={event.bannerUrl}
-                      alt={event.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-transparent to-transparent opacity-80" />
-
-                    {/* Price Tag Badge */}
-                    <div className="absolute top-3 right-3 bg-slate-950/80 backdrop-blur-md border border-slate-700/60 text-white font-extrabold text-xs px-3 py-1 rounded-full">
-                      {lowestPrice === 0 ? "FREE" : formatCurrency(lowestPrice)}
-                    </div>
-
-                    {/* Category Badge */}
-                    <div className="absolute bottom-3 left-3 bg-emerald-500/20 backdrop-blur-md border border-emerald-500/40 text-emerald-300 text-[10px] font-bold px-2.5 py-0.5 rounded-full">
-                      {event.category}
-                    </div>
-                  </div>
-
-                  {/* Card Content Body */}
-                  <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
-                    <div className="space-y-2">
-                      <h3 className="font-extrabold text-white text-base group-hover:text-emerald-400 transition-colors line-clamp-1">
-                        {event.title}
-                      </h3>
-
-                      <div className="space-y-1 text-xs text-slate-400 font-medium">
-                        <div className="flex items-center gap-2">
-                          <Calendar className="h-3.5 w-3.5 text-emerald-400 flex-shrink-0" />
-                          <span>{formatDate(event.startDate)} • {event.startTime}</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <MapPin className="h-3.5 w-3.5 text-emerald-400 flex-shrink-0" />
-                          <span className="line-clamp-1">{event.venueName}, {event.city}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Capacity Indicator Bar */}
-                    <div className="space-y-1.5 pt-3 border-t border-slate-800/80">
-                      <div className="flex justify-between items-center text-[10px] font-bold">
-                        <span className="text-slate-400">Venue Capacity</span>
-                        <span className="text-emerald-400">{capacityPercent}% Claimed</span>
-                      </div>
-                      <div className="w-full bg-slate-950 h-1.5 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-emerald-500 transition-all duration-300"
-                          style={{ width: `${capacityPercent}%` }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </Link>
+                  <Icon className="h-3.5 w-3.5" />
+                  <span className="whitespace-nowrap">{cat.label}</span>
+                </button>
               );
             })}
           </div>
+        </div>
+      </section>
+
+      {/* Events */}
+      <section className="mx-auto max-w-6xl space-y-6 px-4 pb-16 sm:px-6 sm:pb-20">
+        <div className="flex flex-col gap-3 border-b border-dashed border-white/20 pb-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className={`${mono.className} text-xl font-extrabold uppercase tracking-tight sm:text-2xl`}>
+              Upcoming events
+            </h2>
+            <p className={`${mono.className} mt-1 text-[11px] text-white/60`}>
+              {loading
+                ? "Fetching verified live events..."
+                : `Showing ${filteredEvents.length} verified event${filteredEvents.length === 1 ? "" : "s"}`}
+            </p>
+          </div>
+          <span
+            className={`${mono.className} inline-flex w-fit items-center gap-2 border border-[#9ee04a]/50 bg-[#9ee04a]/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#9ee04a]`}
+          >
+            <ShieldCheck className="h-3.5 w-3.5" />
+            Hard capacity protection active
+          </span>
+        </div>
+
+        {loading ? (
+          <div className="slotty-ticket">
+            <div className="slotty-grain flex flex-col items-center justify-center gap-3 bg-[#cbc6c5] px-6 py-14 text-center text-[#0b0b0b]">
+              <Loader2 className="h-8 w-8 animate-spin" />
+              <p className={`${mono.className} text-xs font-bold uppercase tracking-wider`}>
+                Loading live events from Slotty...
+              </p>
+            </div>
+          </div>
+        ) : filteredEvents.length === 0 ? (
+          <div className="slotty-ticket">
+            <div className="slotty-grain space-y-3 bg-[#cbc6c5] px-6 py-14 text-center text-[#0b0b0b]">
+              <Ticket className="mx-auto h-10 w-10" strokeWidth={1.5} />
+              <h3 className={`${mono.className} text-base font-extrabold uppercase`}>No events match your search</h3>
+              <p className="text-xs text-black/70">Try a different category, city or keyword.</p>
+            </div>
+          </div>
+        ) : (
+          <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {filteredEvents.map((event) => {
+              const totalCap = event.totalCapacity || 0;
+              const sold = event.ticketsSold || 0;
+              const capacityPercent =
+                totalCap > 0 ? Math.min(100, Math.round((sold / totalCap) * 100)) : 0;
+              const soldOut =
+                event.status === "SOLD_OUT" || (totalCap > 0 && capacityPercent >= 100);
+              const lowestPriceMinor = getLowestPriceMinor(event);
+              const chip = dateChip(event.startAt || event.startDate);
+              const categoryLabel = getCategoryLabel(event.category);
+              const venueLabel = event.venue?.name || event.venueName || "Venue TBA";
+              const cityLabel = event.venue?.city || event.city || "Nigeria";
+
+              return (
+                <li
+                  key={event.id}
+                  className="transition-[filter,transform] duration-300 focus-within:[filter:drop-shadow(0_0_2px_#9ee04a)_drop-shadow(0_0_2px_#9ee04a)] motion-reduce:transition-none [@media(hover:hover)]:hover:-translate-y-1 [@media(hover:hover)]:hover:[filter:drop-shadow(0_10px_20px_rgba(158,224,74,0.22))]"
+                >
+                  <Link
+                    href={`/events/${event.slug}`}
+                    className="slotty-card group block bg-[#cbc6c5] text-[#0b0b0b] focus:outline-none"
+                  >
+                    {/* Cover */}
+                    <div className="relative h-[168px] overflow-hidden bg-black">
+                      {event.bannerUrl ? (
+                        <Image
+                          src={event.bannerUrl}
+                          alt={event.title}
+                          fill
+                          unoptimized
+                          className="object-cover transition duration-500 motion-reduce:transition-none [@media(hover:hover)]:grayscale [@media(hover:hover)]:group-hover:scale-105 [@media(hover:hover)]:group-hover:grayscale-0"
+                        />
+                      ) : (
+                        <div
+                          className={`${mono.className} flex h-full w-full items-center justify-center text-xs font-bold uppercase tracking-widest text-white/40`}
+                        >
+                          SLOTTY VERIFIED
+                        </div>
+                      )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/30" />
+
+                      <span
+                        className={`${mono.className} absolute left-3 top-3 border border-white/30 bg-black/70 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-white`}
+                      >
+                        {categoryLabel}
+                      </span>
+                      <span
+                        className={`${mono.className} absolute right-3 top-3 border border-black bg-[#9ee04a] px-2.5 py-1 text-[11px] font-extrabold uppercase text-black`}
+                      >
+                        {lowestPriceMinor === 0 ? "Free" : formatNairaFromMinor(lowestPriceMinor)}
+                      </span>
+                      {chip.day && (
+                        <div
+                          className={`${mono.className} absolute bottom-3 left-3 flex items-baseline gap-1.5 bg-black/80 px-2.5 py-1 text-white`}
+                        >
+                          <span className="text-xl font-extrabold leading-none text-[#9ee04a]">{chip.day}</span>
+                          <span className="text-[11px] font-bold tracking-wider">{chip.month}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Body */}
+                    <div className="slotty-grain space-y-4 border-t border-dashed border-black/50 p-5">
+                      <h3
+                        className={`${mono.className} line-clamp-1 text-base font-extrabold uppercase tracking-tight sm:text-[17px]`}
+                      >
+                        {event.title}
+                      </h3>
+
+                      <div className="space-y-1.5 text-[13px] font-medium">
+                        <div className="flex items-center gap-2">
+                          <Calendar className="h-3.5 w-3.5 flex-shrink-0" />
+                          <span>{formatEventDateAndTime(event)}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <MapPin className="h-3.5 w-3.5 flex-shrink-0" />
+                          <span className="line-clamp-1">
+                            {venueLabel}, {cityLabel}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className={`${mono.className} flex items-center justify-between text-[10px] font-bold uppercase`}>
+                          <span className="text-black/60">Venue capacity</span>
+                          <span>
+                            {soldOut
+                              ? "Sold out"
+                              : totalCap > 0
+                              ? `${capacityPercent}% claimed`
+                              : "Tickets on sale"}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden bg-black/20">
+                          <div
+                            className="h-full bg-black transition-all duration-300"
+                            style={{ width: `${totalCap > 0 ? capacityPercent : 100}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      <span
+                        className={`${mono.className} flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[4px] border border-black bg-[#9ee04a] py-2.5 text-xs font-bold uppercase tracking-wider transition-colors group-hover:bg-[#b2ee62]`}
+                      >
+                        {soldOut ? "View event" : "Get ticket"}
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </span>
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </section>
 
-      {/* Trust & Legal Footprint Section */}
-      <section className="bg-slate-900/40 border-t border-slate-800/80 py-12 px-4">
-        <div className="max-w-6xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-6 text-xs">
-          <div className="flex items-start gap-3 p-4 rounded-2xl bg-slate-900/60 border border-slate-800">
-            <ShieldCheck className="h-5 w-5 text-emerald-400 flex-shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <strong className="text-white font-bold block text-sm">NDPA 2023 Compliant</strong>
-              <p className="text-slate-400 leading-relaxed">
-                Unique sequential user tracking for logged-in accounts and privacy-safe cookie consent metrics.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-start gap-3 p-4 rounded-2xl bg-slate-900/60 border border-slate-800">
-            <Ticket className="h-5 w-5 text-emerald-400 flex-shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <strong className="text-white font-bold block text-sm">Hard Capacity Enforcement</strong>
-              <p className="text-slate-400 leading-relaxed">
-                Venue capacity limits are strict. Capacity expansion requests require explicit Super-Admin authorization.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-start gap-3 p-4 rounded-2xl bg-slate-900/60 border border-slate-800">
-            <CheckCircle2 className="h-5 w-5 text-emerald-400 flex-shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <strong className="text-white font-bold block text-sm">Transparent Slotty Fees</strong>
-              <p className="text-slate-400 leading-relaxed">
-                Free tickets incur ₦0 fees. Paid tickets charge a simple 0.5% + ₦50 platform fee upon settlement.
-              </p>
-            </div>
-          </div>
+      {/* Trust & legal */}
+      <section className="border-t border-dashed border-white/20 px-4 py-12 sm:px-6">
+        <div className="mx-auto grid max-w-6xl grid-cols-1 gap-4 md:grid-cols-3">
+          {[
+            {
+              icon: ShieldCheck,
+              title: "NDPA 2023 Compliant",
+              text: "Unique sequential user tracking for logged-in accounts and privacy-safe cookie consent metrics.",
+            },
+            {
+              icon: Ticket,
+              title: "Hard Capacity Enforcement",
+              text: "Venue capacity limits are strict. Capacity expansion requests require explicit Super-Admin authorization.",
+            },
+            {
+              icon: CheckCircle2,
+              title: "Transparent Slotty Fees",
+              text: "Free tickets incur ₦0 fees. Paid tickets charge a simple 0.5% + ₦50 platform fee upon settlement.",
+            },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <div
+                key={item.title}
+                className="flex items-start gap-3 border border-dashed border-white/25 bg-black/50 p-4 sm:p-5"
+              >
+                <Icon className="mt-0.5 h-5 w-5 flex-shrink-0 text-[#9ee04a]" />
+                <div className="space-y-1.5">
+                  <strong className={`${mono.className} block text-[13px] font-bold uppercase tracking-wide`}>
+                    {item.title}
+                  </strong>
+                  <p className="text-xs leading-relaxed text-white/65">{item.text}</p>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
     </div>

@@ -50,13 +50,6 @@ function TwitterIcon(props: React.SVGProps<SVGSVGElement>) {
   );
 }
 
-/**
- * Ticket shape: stamp-style perforated edge, big circular notches at the
- * four corners and at the top/bottom of the stub divider. Drawn with a CSS
- * mask so the background photo shows through the cut-outs.
- *
- * Put your crowd photo at: public/images/footer-crowd.jpg
- */
 const css = `
 .slotty-ticket{
   --notch:20px;
@@ -198,10 +191,11 @@ export function Footer() {
               <div>
                 <h4 className={label}>Platform</h4>
                 <ul className="space-y-1.5">
-                  <li><Link href="/" className={linkClass}>Explore All Events</Link></li>
+                  <li><Link href="/events" className={linkClass}>Explore All Events</Link></li>
                   <li><Link href="/host" className={linkClass}>Host Vibe Check</Link></li>
                   <li><Link href="/tickets" className={linkClass}>My Ticket Portal</Link></li>
                   <li><Link href="/scanner" className={linkClass}>Gate Scanner Portal</Link></li>
+                  <li><Link href="/contact" className={linkClass}>Contact Support</Link></li>
                 </ul>
               </div>
               <div>
@@ -209,17 +203,16 @@ export function Footer() {
                 <ul className="space-y-1.5">
                   <li><Link href="/dashboard" className={linkClass}>Host Dashboard</Link></li>
                   <li><Link href="/dashboard/analytics" className={linkClass}>Sales &amp; Analytics</Link></li>
-                  <li><Link href="/dashboard/settlements" className={linkClass}>NIBSS Payout Manager</Link></li>
-                  <li><Link href="/admin" className={linkClass}>Super-Admin Oversight</Link></li>
-                </ul>
+                  <li><Link href="/dashboard/settlements" className={linkClass}>NIBSS Payout Manager</Link></li>                
+                  </ul>
               </div>
               <div className="col-span-2 sm:col-span-1">
                 <h4 className={label}>Legal &amp; Data Trust</h4>
                 <ul className="space-y-1.5">
                   <li className={`${mono.className} text-[13px] font-bold`}>NDPA 2023 Compliant</li>
-                  <li className={`${mono.className} cursor-pointer text-[13px] font-medium hover:underline underline-offset-4`}>Privacy Policy</li>
-                  <li className={`${mono.className} cursor-pointer text-[13px] font-medium hover:underline underline-offset-4`}>Terms of Service</li>
-                  <li className={`${mono.className} cursor-pointer text-[13px] font-medium hover:underline underline-offset-4`}>Ticket Transfer Rules</li>
+                  <li><Link href="/privacy" className={linkClass}>Privacy Policy</Link></li>
+                  <li><Link href="/terms" className={linkClass}>Terms of Service</Link></li>
+                  <li><Link href="/transfer-rules" className={linkClass}>Ticket Transfer Rules</Link></li>
                 </ul>
               </div>
             </div>
@@ -259,8 +252,8 @@ export function Footer() {
         {/* Bottom bar */}
         <div className={`${mono.className} mt-8 flex flex-col items-start justify-between gap-4 text-[11px] text-white/60 md:flex-row md:items-center`}>
           <p className="max-w-xl leading-relaxed">
-            Slotty Africa Limited (RC CAC Registered). Self-service event discovery, hard capacity limits, digital
-            ticket verification, and NDPA compliance engine.
+            Slotty Africa Limited. Self-service event discovery, hard capacity limits, digital
+            ticket verification.
           </p>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-6">
             <p>© 2026 Slotty Africa Limited. All rights reserved.</p>

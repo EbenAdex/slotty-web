@@ -151,7 +151,13 @@ export function TicketSelector({ event }: TicketSelectorProps) {
 
           <button
             type="button"
-            onClick={() => router.push(`/checkout/${event.slug}`)}
+            onClick={() => {
+              const params = new URLSearchParams({
+                event: event.slug,
+                subtotalMinor: String(Math.round(totalAmount * 100)),
+              });
+              router.push(`/checkout?${params.toString()}`);
+            }}
             className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-mono font-black px-5 py-3 rounded-xl text-xs uppercase tracking-wider transition-all flex items-center gap-2 shadow-lg shadow-emerald-500/20"
           >
             <span>Checkout</span>

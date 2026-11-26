@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ShieldAlert,
   KeyRound,
@@ -13,6 +14,7 @@ import {
   Calendar,
   Landmark,
   AlertTriangle,
+  Lock,
 } from "lucide-react";
 import { apiRequest, ApiError, getStoredTokens, setStoredTokens } from "@/lib/api-client";
 import { useAuth } from "@/components/shared/AuthProvider";
@@ -28,6 +30,7 @@ import {
 } from "@/types/api";
 
 export default function SuperAdminConsolePage() {
+  const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
 
   // TOTP 2FA state
@@ -48,8 +51,19 @@ export default function SuperAdminConsolePage() {
 
   const [loading, setLoading] = useState(true);
   const [needsMfa, setNeedsMfa] = useState(false);
+  const [shortcutTriggered, setShortcutTriggered] = useState(false);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const normalizedRoles = [
+    ...(Array.isArray(user?.roles) ? user.roles : []),
+    ...((user as { role?: string } | null)?.role
+      ? [(user as { role?: string }).role!]
+      : []),
+  ].map((r) => String(r).toUpperCase());
+
+  const isAdmin =
+    normalizedRoles.includes("ADMIN") || normalizedRoles.includes("SUPER_ADMIN");
 
   const loadAdminQueues = useCallback(async () => {
     if (!user) return;
@@ -87,12 +101,36 @@ export default function SuperAdminConsolePage() {
   }, [user]);
 
   useEffect(() => {
-    if (!authLoading && user) {
-      loadAdminQueues();
-    } else if (!authLoading) {
-      setLoading(false);
+    if (authLoading) return;
+
+    let triggered = false;
+    try {
+      triggered = window.sessionStorage.getItem("slotty_admin_trigger") === "1";
+      window.sessionStorage.removeItem("slotty_admin_trigger");
+    } catch {
+      // Ignore storage restrictions
     }
-  }, [authLoading, user, loadAdminQueues]);
+
+    if (triggered) {
+      setShortcutTriggered(true);
+    }
+
+    if (!user) {
+      if (triggered) {
+        router.replace("/login?mode=signin");
+        return;
+      }
+      setLoading(false);
+      return;
+    }
+
+    if (!isAdmin) {
+      setLoading(false);
+      return;
+    }
+
+    loadAdminQueues();
+  }, [authLoading, user, isAdmin, loadAdminQueues, router]);
 
   const handleVerifyTotp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -150,7 +188,38 @@ export default function SuperAdminConsolePage() {
     );
   }
 
- if (!user || !user.roles?.includes("ADMIN")) {
+  if (!user || !isAdmin) {
+    if (user && shortcutTriggered) {
+      return (
+        <div className="min-h-[80vh] bg-[#070707] text-white flex items-center justify-center p-4">
+          <div className="max-w-md w-full rounded-2xl border border-amber-500/40 bg-[#0f0f0f] p-6 space-y-4">
+            <div className="flex items-center gap-2 text-amber-300 text-xs font-mono font-bold uppercase">
+              <Lock className="h-4 w-4" />
+              <span>Admin Role Required</span>
+            </div>
+            <p className="text-xs text-white/75 leading-relaxed">
+              Signed in as <strong className="text-white">{user.email || user.fullName}</strong>,
+              but this account does not have the <code className="text-[#9ee04a]">ADMIN</code> role
+              assigned on the backend yet.
+            </p>
+            <div className="rounded-xl border border-white/10 bg-black/50 p-3 text-xs font-mono text-white/60">
+              Current roles: <span className="text-white">{normalizedRoles.join(", ") || "USER"}</span>
+            </div>
+            <p className="text-[11px] text-white/55">
+              Grant <code className="text-[#9ee04a]">"ADMIN"</code> to your user record in MongoDB
+              (or via your backend seed/admin script), then log out and back in to refresh your JWT.
+            </p>
+            <Link
+              href="/"
+              className="inline-flex px-5 py-2.5 rounded-xl bg-[#9ee04a] text-black text-xs font-mono font-extrabold uppercase"
+            >
+              Return to Homepage
+            </Link>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="min-h-[80vh] bg-[#070707] text-white flex items-center justify-center p-4">
         <div className="max-w-md w-full text-center space-y-4">
@@ -181,6 +250,10 @@ export default function SuperAdminConsolePage() {
             </p>
             <h1 className="text-3xl font-black tracking-tight mt-1">Super-Admin Console</h1>
           </div>
+
+          <span className="inline-flex items-center gap-1.5 self-start sm:self-auto rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-[11px] font-mono text-white/60">
+            Shortcut: <strong className="text-[#9ee04a]">ALT + CTRL + L</strong>
+          </span>
         </div>
 
         {bannerMsg && (
@@ -220,6 +293,8 @@ export default function SuperAdminConsolePage() {
             <form onSubmit={handleVerifyTotp} className="space-y-3">
               <input
                 type="text"
+                inputMode="numeric"
+                autoFocus
                 maxLength={6}
                 required
                 value={totpCode}

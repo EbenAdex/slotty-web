@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { API_BASE_URL, apiRequest, ApiError, getStoredTokens } from "@/lib/api-client";
 import { useAuth } from "@/components/shared/AuthProvider";
+import { EventOperationsPanel } from "@/components/host/EventOperationsPanel";
 import {
   AttendeeDto,
   BankDto,
@@ -427,7 +428,7 @@ export default function HostDashboardPage() {
         )}
 
         {/* TAB 1: EVENT ANALYTICS */}
-        {tab === "OVERVIEW" && eventDash && (
+        {tab === "OVERVIEW" && eventDash?.eventId === selectedEventId && (
           <div className="space-y-6">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
               <div className="rounded-xl border border-white/10 bg-[#0f0f0f] p-4">
@@ -485,6 +486,16 @@ export default function HostDashboardPage() {
                 </table>
               </div>
             </div>
+
+            <EventOperationsPanel
+              eventId={eventDash.eventId}
+              eventTitle={eventDash.title}
+              tiers={eventDash.ticketTypes.map((tier) => ({
+                id: tier.ticketTypeId,
+                name: tier.name,
+                capacity: tier.capacity,
+              }))}
+            />
           </div>
         )}
 
@@ -715,8 +726,8 @@ export default function HostDashboardPage() {
                   onChange={(e) => setBankCode(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white"
                 >
-                  {banks.map((b) => (
-                    <option key={b.code} value={b.code}>
+                  {banks.map((b, idx) => (
+            <option key={`${b.code}-${idx}`} value={b.code}>
                       {b.name}
                     </option>
                   ))}

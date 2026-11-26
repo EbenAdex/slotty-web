@@ -1,386 +1,441 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, useCallback } from "react";
 import {
-  LogIn,
-  LogOut,
   User,
-  Building2,
-  Lock,
-  Save,
-  Palette,
-  Users,
-  Layers,
-  Tag,
-  Webhook,
-  Landmark,
-  ArrowUpRight,
-  CheckCircle2,
+  ShieldCheck,
+  Download,
+  FileText,
   Loader2,
+  CheckCircle2,
+  Building2,
 } from "lucide-react";
-import { useAuth } from "@/components/shared/AuthProvider";
-import { ApiError } from "@/lib/api-client";
+import { apiRequest, ApiError } from "@/lib/api-client";
+import { downloadProtectedFile } from "@/lib/download-file";
+import { PhoneVerificationCard } from "@/components/auth/PhoneVerificationCard";
+import { HostBankGuard } from "@/components/host/HostBankGuard";
 
-const EXTRA_ROUTES = [
-  {
-    title: "Custom Branding & White-Label",
-    description: "Configure vanity .slotty.africa subdomains, brand accent palettes, and receipt logos.",
-    href: "/dashboard/branding",
-    icon: Palette,
-    badge: "Organizer",
-  },
-  {
-    title: "Organization & Staff RBAC",
-    description: "Invite gate scanners, finance managers, and event coordinators with role permissions.",
-    href: "/dashboard/organization",
-    icon: Users,
-    badge: "Team",
-  },
-  {
-    title: "Sub-Account Workspaces",
-    description: "Switch between event brands or spin up isolated sub-account workspaces.",
-    href: "/dashboard/workspaces",
-    icon: Layers,
-    badge: "Multi-Brand",
-  },
-  {
-    title: "Promo & Discount Codes",
-    description: "Create percentage or flat NGN discount codes and track redemption limits.",
-    href: "/dashboard/promos",
-    icon: Tag,
-    badge: "Marketing",
-  },
-  {
-    title: "Webhooks & Push Notifications",
-    description: "Inspect Paystack charge.success webhook logs and configure real-time alerts.",
-    href: "/dashboard/webhooks",
-    icon: Webhook,
-    badge: "Developer",
-  },
-  {
-    title: "Bank Verification & Payout Exports",
-    description: "Verify NUBAN bank details and download historical payout CSV statements.",
-    href: "/dashboard/payouts",
-    icon: Landmark,
-    badge: "Finance",
-  },
-];
+interface UserMeDto {
+  id?: string;
+  email?: string;
+  fullName?: string;
+  phone?: string;
+}
+
+interface HostMeDto {
+  id?: string;
+  displayName?: string;
+  organisationName?: string;
+  bio?: string;
+  avatarUrl?: string;
+}
+
+interface DataRequestDto {
+  id: string;
+  type: "ACCESS" | "CORRECTION" | "DELETION";
+  status: string;
+  details?: string;
+  createdAt?: string;
+}
 
 export default function SettingsPage() {
-  const router = useRouter();
-  const { user, updateUserDetails, changePassword, logout } = useAuth();
+  const [loading, setLoading] = useState(true);
 
-  const [preferredName, setPreferredName] = useState("");
-  const [companyName, setCompanyName] = useState("");
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
+  // User Profile State
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [savingUser, setSavingUser] = useState(false);
+  const [userMsg, setUserMsg] = useState<string | null>(null);
+  const [userErr, setUserErr] = useState<string | null>(null);
 
-  const [savingProfile, setSavingProfile] = useState(false);
-  const [savingPassword, setSavingPassword] = useState(false);
-  const [statusBanner, setStatusBanner] = useState<string | null>(null);
-  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  // Host Profile State (if onboarded as a host)
+  const [hasHostProfile, setHasHostProfile] = useState(false);
+  const [displayName, setDisplayName] = useState("");
+  const [organisationName, setOrganisationName] = useState("");
+  const [bio, setBio] = useState("");
+  const [savingHost, setSavingHost] = useState(false);
+  const [hostMsg, setHostMsg] = useState<string | null>(null);
+  const [hostErr, setHostErr] = useState<string | null>(null);
+
+  // NDPA 2023 Privacy Requests
+  const [privacyRequests, setPrivacyRequests] = useState<DataRequestDto[]>([]);
+  const [requestType, setRequestType] = useState<"ACCESS" | "CORRECTION" | "DELETION">("ACCESS");
+  const [requestDetails, setRequestDetails] = useState("");
+  const [submittingPrivacy, setSubmittingPrivacy] = useState(false);
+  const [exportingData, setExportingData] = useState(false);
+  const [privacyMsg, setPrivacyMsg] = useState<string | null>(null);
+  const [privacyErr, setPrivacyErr] = useState<string | null>(null);
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [userRes, hostRes, reqsRes] = await Promise.all([
+        apiRequest<UserMeDto>("/api/v1/users/me").catch(() => null),
+        apiRequest<HostMeDto>("/api/v1/hosts/me").catch(() => null),
+        apiRequest<DataRequestDto[] | { items?: DataRequestDto[] }>(
+          "/api/v1/privacy/requests"
+        ).catch(() => []),
+      ]);
+
+      if (userRes) {
+        setFullName(userRes.fullName || "");
+        setEmail(userRes.email || "");
+      }
+
+      if (hostRes && (hostRes.id || hostRes.displayName)) {
+        setHasHostProfile(true);
+        setDisplayName(hostRes.displayName || "");
+        setOrganisationName(hostRes.organisationName || "");
+        setBio(hostRes.bio || "");
+      }
+
+      const list = Array.isArray(reqsRes) ? reqsRes : reqsRes?.items || [];
+      setPrivacyRequests(list);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    if (user) {
-      setPreferredName(user.fullName || "");
-      setCompanyName(user.companyName || "");
-    }
-  }, [user]);
+    loadAll();
+  }, [loadAll]);
 
-  const handleSaveProfile = async (e: React.FormEvent) => {
+  const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErrorBanner(null);
-    setStatusBanner(null);
-
-    if (!preferredName.trim()) {
-      setErrorBanner("Preferred Name is compulsory and cannot be empty.");
-      return;
-    }
-
-    setSavingProfile(true);
+    setUserErr(null);
+    setUserMsg(null);
+    setSavingUser(true);
     try {
-      await updateUserDetails({
-        fullName: preferredName.trim(),
-        companyName: companyName.trim(),
+      await apiRequest("/api/v1/users/me", {
+        method: "PATCH",
+        body: { fullName: fullName.trim() },
       });
-      setStatusBanner("Preferred name and company details saved to your Slotty account.");
+      setUserMsg("Profile name updated. Refresh or navigate to see it in the header.");
     } catch (err) {
-      setErrorBanner(err instanceof ApiError ? err.message : "Could not update profile details.");
+      setUserErr(err instanceof ApiError ? err.message : "Could not update profile.");
     } finally {
-      setSavingProfile(false);
+      setSavingUser(false);
     }
   };
 
-  const handleUpdatePassword = async (e: React.FormEvent) => {
+  const handleSaveHost = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErrorBanner(null);
-    setStatusBanner(null);
-
-    if (newPassword.length < 8) {
-      setErrorBanner("New password must be at least 8 characters long.");
-      return;
-    }
-
-    setSavingPassword(true);
+    setHostErr(null);
+    setHostMsg(null);
+    setSavingHost(true);
     try {
-      await changePassword({
-        ...(user?.hasPassword && currentPassword ? { currentPassword } : {}),
-        newPassword,
+      await apiRequest("/api/v1/hosts/me", {
+        method: "PATCH",
+        body: {
+          displayName: displayName.trim(),
+          organisationName: organisationName.trim() || undefined,
+          bio: bio.trim() || undefined,
+        },
       });
-      setCurrentPassword("");
-      setNewPassword("");
-      setStatusBanner("Password updated successfully.");
+      setHostMsg("Public organizer profile updated.");
     } catch (err) {
-      setErrorBanner(err instanceof ApiError ? err.message : "Could not change password.");
+      setHostErr(err instanceof ApiError ? err.message : "Could not update host profile.");
     } finally {
-      setSavingPassword(false);
+      setSavingHost(false);
     }
   };
 
-  const handleLogout = async (allDevices = false) => {
-    await logout(allDevices);
-    router.push("/login");
-    router.refresh();
+  const handleExportData = async () => {
+    setPrivacyErr(null);
+    setPrivacyMsg(null);
+    setExportingData(true);
+    try {
+      await downloadProtectedFile("/api/v1/privacy/export", "slotty-ndpa-data-export.json");
+      setPrivacyMsg("NDPA 2023 personal data export downloaded.");
+    } catch {
+      // Fallback: fetch JSON directly and download
+      try {
+        const data = await apiRequest<unknown>("/api/v1/privacy/export");
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "slotty-ndpa-data-export.json";
+        a.click();
+        URL.revokeObjectURL(url);
+        setPrivacyMsg("NDPA 2023 personal data export downloaded.");
+      } catch (err) {
+        setPrivacyErr(err instanceof ApiError ? err.message : "Could not export user data.");
+      }
+    } finally {
+      setExportingData(false);
+    }
   };
+
+  const handleCreatePrivacyRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPrivacyErr(null);
+    setPrivacyMsg(null);
+    setSubmittingPrivacy(true);
+    try {
+      await apiRequest("/api/v1/privacy/requests", {
+        method: "POST",
+        body: {
+          type: requestType,
+          details: requestDetails.trim() || undefined,
+        },
+      });
+      setRequestDetails("");
+      setPrivacyMsg(`NDPA ${requestType} request logged with our Data Protection Officer.`);
+      await loadAll();
+    } catch (err) {
+      setPrivacyErr(err instanceof ApiError ? err.message : "Failed to submit privacy request.");
+    } finally {
+      setSubmittingPrivacy(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-[75vh] bg-[#070707] text-white flex items-center justify-center gap-2">
+        <Loader2 className="h-5 w-5 animate-spin text-[#9ee04a]" />
+        <span className="text-xs font-mono text-white/60">Loading workspace settings...</span>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#070707] text-white py-10 px-4">
-      <div className="max-w-5xl mx-auto space-y-8">
-        <div className="border-b border-white/10 pb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <p className="text-xs font-mono uppercase tracking-widest text-[#9ee04a]">
-              Account &amp; Workspace Hub
-            </p>
-            <h1 className="text-3xl font-extrabold tracking-tight text-white mt-1">Settings</h1>
-            <p className="text-xs sm:text-sm text-white/65 mt-1">
-              Manage your preferred name, optional company name, password, and organizer modules.
-            </p>
-          </div>
-
-          <Link
-            href="/profile"
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-white/15 bg-white/5 hover:border-[#9ee04a] text-xs font-mono font-bold uppercase text-white transition-colors"
-          >
-            <User className="h-4 w-4 text-[#9ee04a]" />
-            <span>Back to Profile</span>
-          </Link>
+      <div className="max-w-4xl mx-auto space-y-8">
+        <div>
+          <p className="text-xs font-mono uppercase tracking-wider text-[#9ee04a]">
+            Account &amp; NDPA 2023 Governance
+          </p>
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight mt-1">
+            Settings &amp; Workspace Tools
+          </h1>
         </div>
 
-        {statusBanner && (
-          <div className="p-4 rounded-xl border border-[#9ee04a] bg-[#9ee04a]/15 text-[#9ee04a] text-xs font-mono font-bold flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-            <span>{statusBanner}</span>
+        {/* 1. User Profile */}
+        <form
+          onSubmit={handleSaveUser}
+          className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-6 space-y-4"
+        >
+          <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase text-[#9ee04a]">
+            <User className="h-4 w-4" />
+            <span>Attendee Identity</span>
           </div>
-        )}
 
-        {errorBanner && (
-          <div className="p-4 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs font-mono">
-            {errorBanner}
-          </div>
-        )}
-
-        {/* Session Controls */}
-        <div className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-mono uppercase text-white/50">Session Status</span>
-              <span
-                className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase ${
-                  user ? "bg-[#9ee04a]/20 text-[#9ee04a]" : "bg-amber-500/20 text-amber-300"
-                }`}
-              >
-                {user ? "Signed In" : "Not Signed In"}
-              </span>
+          {userErr && (
+            <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs font-mono text-rose-300">
+              {userErr}
             </div>
-            <h2 className="text-xl font-bold text-white">{user?.fullName || "No Active Account"}</h2>
-            <p className="text-xs font-mono text-white/60">
-              {user?.email || user?.phone || "Sign up or sign in to sync your account."}
-            </p>
+          )}
+          {userMsg && (
+            <div className="rounded-xl border border-[#9ee04a]/40 bg-[#9ee04a]/10 p-3 text-xs font-mono text-[#9ee04a] flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>{userMsg}</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-mono text-white/70 mb-1">Full Name</label>
+              <input
+                type="text"
+                required
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Ada Obi"
+                className="w-full rounded-xl border border-white/15 bg-[#161616] px-4 py-2.5 text-sm text-white focus:border-[#9ee04a] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-mono text-white/70 mb-1">Email Address</label>
+              <input
+                type="email"
+                disabled
+                value={email}
+                className="w-full rounded-xl border border-white/10 bg-[#121212] px-4 py-2.5 text-sm font-mono text-white/50"
+              />
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <Link
-              href="/login"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#9ee04a] hover:bg-[#b2ee62] text-black text-xs font-mono font-extrabold uppercase tracking-wider transition-colors"
-            >
-              <LogIn className="h-4 w-4" />
-              <span>{user ? "Switch Account" : "Sign Up / Sign In"}</span>
-            </Link>
+          <button
+            type="submit"
+            disabled={savingUser}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#9ee04a] hover:bg-[#b2ee62] disabled:opacity-50 px-5 py-2.5 text-xs font-mono font-extrabold uppercase text-black"
+          >
+            {savingUser && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            <span>{savingUser ? "Saving..." : "Save Profile"}</span>
+          </button>
+        </form>
 
-            {user && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => handleLogout(false)}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 hover:bg-rose-600 hover:text-white text-rose-300 text-xs font-mono font-extrabold uppercase tracking-wider transition-colors"
-                >
-                  <LogOut className="h-4 w-4" />
-                  <span>Log Out</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleLogout(true)}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-white/15 bg-white/5 hover:border-rose-400 text-white/70 hover:text-rose-300 text-xs font-mono uppercase transition-colors"
-                >
-                  <span>Log Out All Devices</span>
-                </button>
-              </>
-            )}
-          </div>
-        </div>
+        {/* 2. Phone Verification */}
+        <PhoneVerificationCard />
 
-        {/* Edit Profile Details */}
-        {user && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* 3. Host Profile & Direct Settlement Bank (if onboarded) */}
+        {hasHostProfile && (
+          <>
             <form
-              onSubmit={handleSaveProfile}
-              className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-6 space-y-4"
+              onSubmit={handleSaveHost}
+              className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-6 space-y-4"
             >
-              <h2 className="text-lg font-extrabold text-white">Edit Profile Details</h2>
-
-              <div>
-                <label className="flex items-center justify-between text-xs font-mono font-bold text-white mb-1.5">
-                  <span>Preferred Name</span>
-                  <span className="text-[#9ee04a] text-[10px] uppercase">Compulsory *</span>
-                </label>
-                <div className="relative">
-                  <User className="h-4 w-4 text-white/40 absolute left-3.5 top-3" />
-                  <input
-                    type="text"
-                    required
-                    value={preferredName}
-                    onChange={(e) => setPreferredName(e.target.value)}
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white focus:outline-none focus:border-[#9ee04a]"
-                  />
-                </div>
+              <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase text-[#9ee04a]">
+                <Building2 className="h-4 w-4" />
+                <span>Public Organizer Profile</span>
               </div>
 
-              <div>
-                <label className="flex items-center justify-between text-xs font-mono font-bold text-white mb-1.5">
-                  <span>Company / Brand Name</span>
-                  <span className="text-white/45 text-[10px] uppercase">Optional</span>
-                </label>
-                <div className="relative">
-                  <Building2 className="h-4 w-4 text-white/40 absolute left-3.5 top-3" />
-                  <input
-                    type="text"
-                    value={companyName}
-                    onChange={(e) => setCompanyName(e.target.value)}
-                    placeholder="Optional company or event brand"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#9ee04a]"
-                  />
+              {hostErr && (
+                <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs font-mono text-rose-300">
+                  {hostErr}
                 </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={savingProfile}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#9ee04a] hover:bg-[#b2ee62] disabled:opacity-60 text-black text-xs font-mono font-extrabold uppercase tracking-wider"
-              >
-                {savingProfile ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                <span>Save Name &amp; Company</span>
-              </button>
-            </form>
-
-            {/* Set or Change Password */}
-            <form
-              onSubmit={handleUpdatePassword}
-              className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-6 space-y-4"
-            >
-              <h2 className="text-lg font-extrabold text-white">
-                {user.hasPassword ? "Change Password" : "Set Account Password"}
-              </h2>
-
-              {user.hasPassword && (
-                <div>
-                  <label className="block text-xs font-mono font-bold text-white mb-1.5">
-                    Current Password *
-                  </label>
-                  <div className="relative">
-                    <Lock className="h-4 w-4 text-white/40 absolute left-3.5 top-3" />
-                    <input
-                      type="password"
-                      required
-                      value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)}
-                      placeholder="Enter current password"
-                      className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#9ee04a]"
-                    />
-                  </div>
+              )}
+              {hostMsg && (
+                <div className="rounded-xl border border-[#9ee04a]/40 bg-[#9ee04a]/10 p-3 text-xs font-mono text-[#9ee04a]">
+                  {hostMsg}
                 </div>
               )}
 
-              <div>
-                <label className="block text-xs font-mono font-bold text-white mb-1.5">
-                  New Password *
-                </label>
-                <div className="relative">
-                  <Lock className="h-4 w-4 text-white/40 absolute left-3.5 top-3" />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-mono text-white/70 mb-1">
+                    Organizer Display Name *
+                  </label>
                   <input
-                    type="password"
+                    type="text"
                     required
-                    minLength={8}
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Minimum 8 characters"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#9ee04a]"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    className="w-full rounded-xl border border-white/15 bg-[#161616] px-4 py-2.5 text-sm text-white focus:border-[#9ee04a] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-mono text-white/70 mb-1">
+                    Registered Organisation (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={organisationName}
+                    onChange={(e) => setOrganisationName(e.target.value)}
+                    className="w-full rounded-xl border border-white/15 bg-[#161616] px-4 py-2.5 text-sm text-white focus:border-[#9ee04a] focus:outline-none"
                   />
                 </div>
               </div>
 
+              <div>
+                <label className="block text-xs font-mono text-white/70 mb-1">Bio</label>
+                <textarea
+                  rows={3}
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value)}
+                  placeholder="Tell attendees about the live experiences you host..."
+                  className="w-full rounded-xl border border-white/15 bg-[#161616] px-4 py-2.5 text-sm text-white focus:border-[#9ee04a] focus:outline-none"
+                />
+              </div>
+
               <button
                 type="submit"
-                disabled={savingPassword}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white text-black hover:bg-[#9ee04a] disabled:opacity-60 text-xs font-mono font-extrabold uppercase tracking-wider transition-colors"
+                disabled={savingHost}
+                className="inline-flex items-center gap-2 rounded-xl bg-white/10 hover:bg-[#9ee04a] hover:text-black disabled:opacity-50 px-5 py-2.5 text-xs font-mono font-extrabold uppercase text-white transition-colors"
               >
-                {savingPassword ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lock className="h-4 w-4" />}
-                <span>Update Password</span>
+                {savingHost && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>{savingHost ? "Saving..." : "Update Organizer Profile"}</span>
               </button>
             </form>
-          </div>
+
+            <HostBankGuard />
+          </>
         )}
 
-        {/* Workspace & Platform Modules */}
-        <div className="space-y-4">
-          <div>
-            <h2 className="text-lg font-extrabold text-white">Workspace &amp; Platform Modules</h2>
-            <p className="text-xs text-white/60">
-              Direct access to organizer configuration, branding, team permissions, and developer tools.
-            </p>
+        {/* 4. NDPA 2023 Data Privacy Portal */}
+        <div className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-2 text-xs font-mono font-bold uppercase text-[#9ee04a]">
+                <ShieldCheck className="h-4 w-4" />
+                <span>NDPA 2023 Data Subject Rights</span>
+              </div>
+              <p className="text-xs text-white/65">
+                Download a portable copy of your personal records or file an official Access,
+                Correction, or Erasure request.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleExportData}
+              disabled={exportingData}
+              className="inline-flex items-center gap-2 rounded-xl border border-[#9ee04a]/60 bg-[#9ee04a]/15 hover:bg-[#9ee04a] hover:text-black px-4 py-2.5 text-xs font-mono font-extrabold uppercase text-[#9ee04a] transition-colors"
+            >
+              {exportingData ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Download className="h-4 w-4" />
+              )}
+              <span>Export My Data (JSON)</span>
+            </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {EXTRA_ROUTES.map((route) => {
-              const IconComponent = route.icon;
-              return (
-                <Link
-                  key={route.href}
-                  href={route.href}
-                  className="group rounded-2xl border border-white/10 bg-[#0f0f0f] hover:border-[#9ee04a] p-5 transition-colors flex items-start justify-between gap-4"
+          {privacyErr && (
+            <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs font-mono text-rose-300">
+              {privacyErr}
+            </div>
+          )}
+          {privacyMsg && (
+            <div className="rounded-xl border border-[#9ee04a]/40 bg-[#9ee04a]/10 p-3 text-xs font-mono text-[#9ee04a]">
+              {privacyMsg}
+            </div>
+          )}
+
+          <form onSubmit={handleCreatePrivacyRequest} className="space-y-3 border-t border-white/10 pt-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <select
+                value={requestType}
+                onChange={(e) =>
+                  setRequestType(e.target.value as "ACCESS" | "CORRECTION" | "DELETION")
+                }
+                className="rounded-xl border border-white/15 bg-[#161616] px-3.5 py-2.5 text-xs font-mono text-white focus:border-[#9ee04a] focus:outline-none"
+              >
+                <option value="ACCESS">ACCESS (Data Audit)</option>
+                <option value="CORRECTION">CORRECTION (Rectify Info)</option>
+                <option value="DELETION">DELETION (Right to Erasure)</option>
+              </select>
+
+              <input
+                type="text"
+                value={requestDetails}
+                onChange={(e) => setRequestDetails(e.target.value)}
+                placeholder="Optional details (e.g. what record to correct)"
+                className="sm:col-span-2 rounded-xl border border-white/15 bg-[#161616] px-4 py-2.5 text-xs text-white placeholder:text-white/40 focus:border-[#9ee04a] focus:outline-none"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={submittingPrivacy}
+              className="inline-flex items-center gap-2 rounded-xl bg-white/10 hover:bg-[#9ee04a] hover:text-black disabled:opacity-50 px-4 py-2.5 text-xs font-mono font-extrabold uppercase text-white transition-colors"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              <span>{submittingPrivacy ? "Submitting..." : "Submit NDPA Request"}</span>
+            </button>
+          </form>
+
+          {privacyRequests.length > 0 && (
+            <div className="space-y-2 border-t border-white/10 pt-4">
+              <p className="text-[11px] font-mono uppercase text-white/50">Submitted Requests</p>
+              {privacyRequests.map((req) => (
+                <div
+                  key={req.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#151515] px-4 py-2.5 text-xs font-mono"
                 >
-                  <div className="flex items-start gap-3.5">
-                    <div className="p-2.5 rounded-xl bg-[#9ee04a]/10 text-[#9ee04a] shrink-0 mt-0.5">
-                      <IconComponent className="h-5 w-5" />
-                    </div>
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-sm font-bold text-white group-hover:text-[#9ee04a] transition-colors">
-                          {route.title}
-                        </h3>
-                        <span className="px-2 py-0.5 rounded bg-white/10 text-[10px] font-mono text-white/70">
-                          {route.badge}
-                        </span>
-                      </div>
-                      <p className="text-xs text-white/60 leading-relaxed">{route.description}</p>
-                    </div>
-                  </div>
-                  <ArrowUpRight className="h-4 w-4 text-white/40 group-hover:text-[#9ee04a] shrink-0 mt-1" />
-                </Link>
-              );
-            })}
-          </div>
+                  <span>
+                    <strong className="text-white">{req.type}</strong>
+                    {req.details ? ` — ${req.details}` : ""}
+                  </span>
+                  <span className="rounded-md bg-[#9ee04a]/15 px-2 py-0.5 text-[10px] font-bold uppercase text-[#9ee04a]">
+                    {req.status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -29,18 +29,39 @@ export default function ExploreEventsPage() {
   const [selectedCategory, setSelectedCategory] = useState("");
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+ useEffect(() => {
     Promise.all([
-      apiRequest<string[] | { cities: string[] }>("/api/v1/events/cities", { skipAuth: true }).catch(
-        () => []
-      ),
-      apiRequest<{ slug: string; name: string }[] | { categories: { slug: string; name: string }[] }>(
-        "/api/v1/events/categories",
-        { skipAuth: true }
-      ).catch(() => []),
+      apiRequest<unknown>("/api/v1/cities", { skipAuth: true }).catch(() => []),
+      apiRequest<unknown>("/api/v1/categories", { skipAuth: true }).catch(() => []),
     ]).then(([citiesRes, catsRes]) => {
-      setCities(Array.isArray(citiesRes) ? citiesRes : citiesRes?.cities || []);
-      setCategories(Array.isArray(catsRes) ? catsRes : catsRes?.categories || []);
+      const rawCities = Array.isArray(citiesRes)
+        ? citiesRes
+        : (citiesRes as { cities?: unknown[]; items?: unknown[] })?.cities ||
+          (citiesRes as { cities?: unknown[]; items?: unknown[] })?.items ||
+          [];
+
+      const normalizedCities = Array.from(
+        new Set(
+          rawCities
+            .map((c) =>
+              typeof c === "string"
+                ? c.trim()
+                : typeof c === "object" && c !== null && "name" in c
+                ? String((c as { name?: unknown }).name || "").trim()
+                : ""
+            )
+            .filter(Boolean)
+        )
+      );
+
+      const rawCats = Array.isArray(catsRes)
+        ? catsRes
+        : (catsRes as { categories?: { slug: string; name: string }[]; items?: { slug: string; name: string }[] })?.categories ||
+          (catsRes as { categories?: { slug: string; name: string }[]; items?: { slug: string; name: string }[] })?.items ||
+          [];
+
+      setCities(normalizedCities);
+      setCategories(rawCats);
     });
   }, []);
 

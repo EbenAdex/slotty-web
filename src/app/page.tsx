@@ -595,7 +595,7 @@ export default function HomePage() {
             {
               icon: CheckCircle2,
               title: "Transparent Slotty Fees",
-              text: "Free tickets incur ₦0 fees. Paid tickets charge a simple 0.5% + ₦50 platform fee upon settlement.",
+              text: "Free tickets incur ₦0 fees. Paid tickets charge a simple 1.0% + ₦100 platform fee upon settlement.",
             },
           ].map((item) => {
             const Icon = item.icon;

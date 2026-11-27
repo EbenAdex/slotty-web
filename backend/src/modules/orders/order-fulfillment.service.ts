@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model, Types } from 'mongoose';
-import { OrderStatus, PaymentStatus, RefundInitiator, RefundStatus, SELLABLE_EVENT_STATUSES } from '../../common/enums';
+import { OrderStatus, PaymentStatus, RefundInitiator, RefundStatus, SELLABLE_EVENT_STATUSES, SettlementMode } from '../../common/enums';
 import { TransactionRunner } from '../../database/transaction-runner.service';
 import { JobName, JobScheduler, QueueName } from '../../jobs/job-scheduler';
 import { AuditAction } from '../audit-logs/audit-actions';
@@ -109,6 +109,34 @@ export class OrderFulfillmentService {
     return 'FULFILLED';
   }
 
+  /**
+   * Fallback to the webhook for the payment return page: while an order is
+   * still unpaid (PENDING / AWAITING_PAYMENT, or EXPIRED after a late
+   * payment), ask Paystack directly (GET /transaction/verify/:reference) for
+   * its recent payment attempts, so tickets and the QR email never wait on a
+   * delayed or lost webhook. Errors are logged, never thrown to the buyer.
+   */
+  async verifyUnpaidOrder(order: OrderDocument): Promise<FulfillmentOutcome | null> {
+    if (![OrderStatus.Pending, OrderStatus.AwaitingPayment, OrderStatus.Expired].includes(order.status)) return null;
+    const attempts = await this.paymentModel
+      .find({ orderId: order._id, status: { $in: [PaymentStatus.Initialized, PaymentStatus.Failed, PaymentStatus.Abandoned] } }, { reference: 1 })
+      .sort({ createdAt: -1 })
+      .limit(3)
+      .lean()
+      .exec();
+    let last: FulfillmentOutcome | null = null;
+    for (const attempt of attempts) {
+      try {
+        last = await this.confirmPayment(attempt.reference, 'VERIFY');
+      } catch (error) {
+        this.logger.warn({ msg: 'Verify fallback failed', order: order.reference, reference: attempt.reference, error: (error as Error).message });
+        continue;
+      }
+      if (last !== 'NOT_PAID' && last !== 'UNKNOWN_REFERENCE') break;
+    }
+    return last;
+  }
+
   /** Returns false when another process already fulfilled the order. */
   private async fulfil(
     orderId: Types.ObjectId,
@@ -118,10 +146,25 @@ export class OrderFulfillmentService {
     session: ClientSession,
   ): Promise<boolean> {
     const now = new Date();
+    // Split transactions settle the host's share straight to their subaccount,
+    // so those orders never enter the manual payout (withdrawal) balance.
+    const subaccountCode = verified.subaccountCode ?? payment.subaccountCode ?? null;
+    if (payment.subaccountCode && verified.subaccountCode && verified.subaccountCode !== payment.subaccountCode) {
+      this.logger.warn({ msg: 'Provider reports a different split subaccount', reference: payment.reference, expected: payment.subaccountCode, actual: verified.subaccountCode });
+    }
     const order = await this.orderModel
       .findOneAndUpdate(
         { _id: orderId, status: { $in: FULFILLABLE_FROM } },
-        { $set: { status: OrderStatus.Paid, paidAt: verified.paidAt ?? now, paymentReference: payment.reference, failureReason: null } },
+        {
+          $set: {
+            status: OrderStatus.Paid,
+            paidAt: verified.paidAt ?? now,
+            paymentReference: payment.reference,
+            failureReason: null,
+            settlementMode: subaccountCode ? SettlementMode.DirectSplitSettled : SettlementMode.PlatformBalance,
+            settlementSubaccountCode: subaccountCode,
+          },
+        },
         { new: true, session },
       )
       .exec();

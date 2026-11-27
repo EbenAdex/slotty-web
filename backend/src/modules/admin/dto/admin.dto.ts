@@ -243,7 +243,7 @@ export class AuditVerificationDto {
 // ---- Settings -------------------------------------------------------------------
 
 export class FeeSettingsDto {
-  @ApiPropertyOptional({ example: 350, description: 'Percentage fee in basis points (350 = 3.5%)' }) @IsOptional() @IsInt() @Min(0) @Max(5000) percentBps?: number;
+  @ApiPropertyOptional({ example: 250, description: 'Percentage fee in basis points (250 = 2.5%)' }) @IsOptional() @IsInt() @Min(0) @Max(5000) percentBps?: number;
   @ApiPropertyOptional({ example: 10000, description: 'Flat fee per paid ticket, kobo' }) @IsOptional() @IsInt() @Min(0) flatMinorPerPaidTicket?: number;
   @ApiPropertyOptional({ example: 0, description: 'Flat fee per free ticket, kobo' }) @IsOptional() @IsInt() @Min(0) flatMinorPerFreeTicket?: number;
   @ApiPropertyOptional({ enum: FeeBearer }) @IsOptional() @IsEnum(FeeBearer) defaultFeeBearer?: FeeBearer;

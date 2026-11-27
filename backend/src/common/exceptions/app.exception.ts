@@ -43,6 +43,8 @@ export enum ErrorCode {
   SelfApprovalNotAllowed = 'SELF_APPROVAL_NOT_ALLOWED',
   HostNotVerified = 'HOST_NOT_VERIFIED',
   BankNameMismatch = 'BANK_NAME_MISMATCH',
+  /** Paid tickets need a linked settlement (Paystack subaccount) bank account. */
+  PayoutAccountRequired = 'PAYOUT_ACCOUNT_REQUIRED',
 
   TransactionsUnavailable = 'TRANSACTIONS_UNAVAILABLE',
 }

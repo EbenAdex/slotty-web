@@ -24,6 +24,10 @@ export class HostBalanceDto {
   @ApiProperty() inFlightPayoutsMinor!: number;
   @ApiProperty() availableMinor!: number;
   @ApiProperty() earlyAvailableMinor!: number;
+  @ApiProperty({
+    description: 'Host earnings Paystack already settled straight to the host bank account (DIRECT_SPLIT_SETTLED orders). Not part of the withdrawable balance.',
+  })
+  directSettledMinor!: number;
   @ApiProperty() holdHoursAfterEventEnd!: number;
 }
 

@@ -10,6 +10,12 @@ export interface InitializePaymentInput {
   email: string;
   callbackUrl: string;
   metadata: Record<string, string | number>;
+  /**
+   * Split settlement: the host's subaccount receives `amountMinor -
+   * transactionChargeMinor`, Slotty's main account receives the charge and
+   * bears the provider's gateway fee out of it.
+   */
+  split?: { subaccountCode: string; transactionChargeMinor: number };
 }
 
 export interface InitializePaymentResult {
@@ -29,6 +35,8 @@ export interface VerifiedTransaction {
   paidAt: Date | null;
   channel: string | null;
   gatewayResponse: string | null;
+  /** Subaccount the transaction was split with, if any. */
+  subaccountCode: string | null;
 }
 
 export interface RefundResult {
@@ -65,6 +73,8 @@ export abstract class PaymentProvider {
   abstract refund(input: { transactionReference: string; amountMinor: number; note: string }): Promise<RefundResult>;
   abstract listBanks(): Promise<Bank[]>;
   abstract resolveAccount(accountNumber: string, bankCode: string): Promise<ResolvedAccount>;
+  /** Creates a settlement subaccount for a host bank account; returns its code (ACCT_...). */
+  abstract createSubaccount(input: { businessName: string; bankCode: string; accountNumber: string; description?: string }): Promise<string>;
   abstract createTransferRecipient(input: { name: string; accountNumber: string; bankCode: string }): Promise<string>;
   abstract initiateTransfer(input: { amountMinor: number; recipientCode: string; reference: string; reason: string }): Promise<TransferResult>;
   /** Must use a constant-time comparison. */

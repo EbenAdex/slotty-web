@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, FilterQuery, Model, Types } from 'mongoose';
-import { EventStatus, NotificationChannel, OrderStatus, PayoutStatus, RefundStatus } from '../../common/enums';
+import { EventStatus, NotificationChannel, OrderStatus, PayoutStatus, RefundStatus, SettlementMode } from '../../common/enums';
 import { buildPaginationMeta } from '../../common/dto/pagination.dto';
 import { PaginationMeta } from '../../common/dto/api-response';
 import { AppException, ErrorCode } from '../../common/exceptions/app.exception';
@@ -43,6 +43,8 @@ export interface HostBalance {
   availableMinor: number;
   /** Additional amount a verified host may request early from unreleased earnings. */
   earlyAvailableMinor: number;
+  /** Earnings Paystack already settled straight to the host's bank (split payments); not withdrawable here. */
+  directSettledMinor: number;
   holdHoursAfterEventEnd: number;
 }
 
@@ -90,9 +92,18 @@ export class PayoutsService implements OnModuleInit, JobHandler {
     const payoutSettings = await this.settings.get('payouts');
     const profile = await this.profileModel.findOne({ userId: hostObjectId }).session(session ?? null).exec();
 
+    // Split-settled orders were already paid to the host's bank by Paystack:
+    // they never enter the withdrawal pool, only the informational total.
+    const [split] = await this.orderModel
+      .aggregate<{ net: number }>([
+        { $match: { hostId: hostObjectId, status: { $in: EARNING_ORDER_STATUSES }, settlementMode: SettlementMode.DirectSplitSettled } },
+        { $group: { _id: null, net: { $sum: { $subtract: ['$hostNetMinor', '$hostRefundedMinor'] } } } },
+      ])
+      .session(session ?? null)
+      .exec();
     const perEvent = await this.orderModel
       .aggregate<{ _id: Types.ObjectId; net: number }>([
-        { $match: { hostId: hostObjectId, status: { $in: EARNING_ORDER_STATUSES } } },
+        { $match: { hostId: hostObjectId, status: { $in: EARNING_ORDER_STATUSES }, settlementMode: { $ne: SettlementMode.DirectSplitSettled } } },
         { $group: { _id: '$eventId', net: { $sum: { $subtract: ['$hostNetMinor', '$hostRefundedMinor'] } } } },
       ])
       .session(session ?? null)
@@ -160,6 +171,7 @@ export class PayoutsService implements OnModuleInit, JobHandler {
       inFlightPayoutsMinor: inFlight,
       availableMinor: available,
       earlyAvailableMinor: earlyAvailable,
+      directSettledMinor: split?.net ?? 0,
       holdHoursAfterEventEnd: payoutSettings.holdHoursAfterEventEnd,
     };
   }

@@ -59,7 +59,7 @@ export class HostsController {
   @ApiOperation({ summary: 'Submit identity for verification', description: 'Admins review and grant the verified badge.' })
   @ApiEnvelope(HostProfileResponseDto, { status: HttpStatus.CREATED })
   async submitVerification(@CurrentUser() user: AuthUser, @Body() dto: SubmitVerificationDto): Promise<HostProfileResponseDto> {
-    const profile = await this.hosts.submitVerification(user.id, dto.legalName);
+    const profile = await this.hosts.submitVerification(user.id, dto.legalName, dto.socials);
     return toHostProfileResponse(profile, await this.hosts.capacityCapFor(profile));
   }
 
@@ -75,8 +75,11 @@ export class HostsController {
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('me/bank-account')
   @ApiOperation({
-    summary: 'Request payout bank details change',
-    description: 'Resolves the account with the bank; the name must match your legal name. Applies after admin approval.',
+    summary: 'Link (or change) the settlement bank account',
+    description:
+      'Resolves the NUBAN with the bank via Paystack; the account name must match your legal, display or organisation name. ' +
+      'First account: a Paystack subaccount is created immediately (status LINKED) and paid ticket sales settle straight to it. ' +
+      'Replacing an existing account: status PENDING until an admin approves the change.',
   })
   @ApiEnvelope(BankChangeRequestResponseDto, { status: HttpStatus.CREATED })
   @ApiErrors(HttpStatus.CONFLICT, HttpStatus.UNPROCESSABLE_ENTITY)

@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsEmail, IsEnum, IsInt, IsMongoId, IsOptional, IsString, Length, Max, MaxLength, Min, ValidateNested } from 'class-validator';
-import { FeeBearer, OrderStatus } from '../../../common/enums';
+import { FeeBearer, OrderStatus, SettlementMode } from '../../../common/enums';
 import { PaginationQueryDto } from '../../../common/dto/pagination.dto';
 import { RefundPolicyResponseDto } from '../../events/dto/event.dto';
 
@@ -65,6 +65,12 @@ export class OrderResponseDto {
   @ApiPropertyOptional({ nullable: true, description: 'Reservation expiry for unpaid orders' }) expiresAt?: Date | null;
   @ApiPropertyOptional({ nullable: true }) paidAt?: Date | null;
   @ApiPropertyOptional({ nullable: true }) failureReason?: string | null;
+  @ApiPropertyOptional({
+    enum: SettlementMode,
+    nullable: true,
+    description: 'DIRECT_SPLIT_SETTLED: face value settled straight to the host subaccount at Paystack. PLATFORM_BALANCE: settled to Slotty (legacy). Null for free or unpaid orders.',
+  })
+  settlementMode!: SettlementMode | null;
   @ApiProperty({ type: RefundPolicyResponseDto }) refundPolicy!: RefundPolicyResponseDto;
   @ApiProperty() createdAt!: Date;
 }

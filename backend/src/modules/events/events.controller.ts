@@ -103,7 +103,12 @@ export class HostEventsController {
 
   @Post(':eventId/publish')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Publish (or submit for review if moderation is required)' })
+  @ApiOperation({
+    summary: 'Publish (or submit for review if moderation is required)',
+    description:
+      'Events with any paid ticket type (priceMinor > 0) require a linked settlement bank account (Paystack subaccount, ' +
+      'see POST /hosts/me/bank-account); otherwise 422 PAYOUT_ACCOUNT_REQUIRED. Free events publish without one.',
+  })
   @ApiEnvelope(HostEventDto)
   @ApiErrors(HttpStatus.UNPROCESSABLE_ENTITY, HttpStatus.CONFLICT)
   async publish(@CurrentUser() user: AuthUser, @Param('eventId', ParseObjectIdPipe) eventId: string): Promise<HostEventDto> {
@@ -129,6 +134,7 @@ export class HostEventsController {
     @Body() dto: CreateTicketTypeDto,
   ): Promise<HostTicketTypeDto> {
     const event = await this.events.getOwned(user.id, eventId);
+    if (dto.priceMinor > 0) await this.events.assertPaidSalesAllowed(event);
     const created = await this.tx.run((session) => this.ticketTypes.create(event, dto, session));
     await this.ticketTypes.refreshEvent(event._id);
     return toHostTicketType(created, event.startAt);
@@ -148,6 +154,7 @@ export class HostEventsController {
     @Body() dto: UpdateTicketTypeDto,
   ): Promise<HostTicketTypeDto> {
     const event = await this.events.getOwned(user.id, eventId);
+    if (dto.priceMinor !== undefined && dto.priceMinor > 0) await this.events.assertPaidSalesAllowed(event);
     const updated = await this.tx.run((session) => this.ticketTypes.update(event, ticketTypeId, dto, user.id, session));
     await this.ticketTypes.refreshEvent(event._id);
     return toHostTicketType(updated, event.startAt);

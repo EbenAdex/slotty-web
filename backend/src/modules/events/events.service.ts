@@ -197,6 +197,9 @@ export class EventsService {
     if (event.startAt <= new Date()) throw AppException.unprocessable(ErrorCode.ValidationFailed, 'The event start time has passed');
     const active = await this.ticketTypes.listForEvent(event._id, true);
     if (active.length === 0) throw AppException.unprocessable(ErrorCode.ValidationFailed, 'Add at least one active ticket type before publishing');
+    // Inactive tiers count too: they can be switched on after publishing.
+    const all = await this.ticketTypes.listForEvent(event._id);
+    if (all.some((t) => t.priceMinor > 0)) await this.assertPaidSalesAllowed(event, true);
 
     const moderation = await this.settings.get('moderation');
     const profile = await this.hosts.getByUserId(hostUserId);
@@ -205,6 +208,22 @@ export class EventsService {
     await this.transition(event, target, needsReview ? {} : { publishedAt: new Date() });
     await this.ticketTypes.refreshEvent(event._id);
     return this.getOwned(hostUserId, eventId);
+  }
+
+  /**
+   * Paid tickets settle straight to the host's Paystack subaccount, so a
+   * host must have one before selling paid tickets. Drafts may hold paid
+   * tiers (checked again at publish); live events may not gain them without one.
+   */
+  async assertPaidSalesAllowed(event: EventDocument, force = false): Promise<void> {
+    if (!force && event.status === EventStatus.Draft) return;
+    const subaccount = await this.hosts.settlementSubaccountFor(event.hostId);
+    if (!subaccount) {
+      throw AppException.unprocessable(
+        ErrorCode.PayoutAccountRequired,
+        'Link your bank account (Payouts settings) before selling paid tickets. Free events can be published without one.',
+      );
+    }
   }
 
   /** Back to draft. Only possible before any ticket is sold or held. */

@@ -1,6 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
-import { FeeBearer, OrderStatus } from '../../../common/enums';
+import { FeeBearer, OrderStatus, SettlementMode } from '../../../common/enums';
 import { RefundPolicy, RefundPolicySchema } from '../../events/schemas/event.schema';
 
 @Schema({ _id: false })
@@ -82,6 +82,14 @@ export class Order {
   @Prop({ default: 0, min: 0 }) hostRefundedMinor!: number;
 
   @Prop({ type: String }) paymentReference?: string | null;
+
+  /** Set when a paid order is fulfilled. See SettlementMode. Null for free and unpaid orders. */
+  @Prop({ type: String, enum: SettlementMode })
+  settlementMode?: SettlementMode | null;
+
+  /** Host subaccount (ACCT_...) the payment was split to, for DIRECT_SPLIT_SETTLED orders. */
+  @Prop({ type: String })
+  settlementSubaccountCode?: string | null;
 
   /**
    * Bumped inside every refund-request transaction for this order, so two

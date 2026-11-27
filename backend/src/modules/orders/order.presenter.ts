@@ -29,6 +29,7 @@ export function toOrderResponse(order: OrderDocument, eventTitle?: string): Orde
     expiresAt: order.expiresAt,
     paidAt: order.paidAt,
     failureReason: order.failureReason,
+    settlementMode: order.settlementMode ?? null,
     refundPolicy: {
       type: policy.type,
       refundDeadline: policy.refundDeadline ?? null,

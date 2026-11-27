@@ -47,6 +47,15 @@ export class PaystackProvider extends PaymentProvider {
       email: input.email,
       callback_url: input.callbackUrl,
       metadata: input.metadata,
+      ...(input.split
+        ? {
+            subaccount: input.split.subaccountCode,
+            // Flat amount (kobo) that settles to Slotty's main account; overrides the subaccount's percentage_charge.
+            transaction_charge: input.split.transactionChargeMinor,
+            // Slotty's main account bears Paystack's gateway fee, so the host receives 100% of face value.
+            bearer: 'account',
+          }
+        : {}),
     });
     return { authorizationUrl: data.authorization_url, accessCode: data.access_code, reference: data.reference };
   }
@@ -61,6 +70,7 @@ export class PaystackProvider extends PaymentProvider {
       paid_at: string | null;
       channel: string | null;
       gateway_response: string | null;
+      subaccount?: { subaccount_code?: string } | null;
     }>('GET', `/transaction/verify/${encodeURIComponent(reference)}`);
     return {
       reference: data.reference,
@@ -71,6 +81,7 @@ export class PaystackProvider extends PaymentProvider {
       paidAt: data.paid_at ? new Date(data.paid_at) : null,
       channel: data.channel,
       gatewayResponse: data.gateway_response?.slice(0, 300) ?? null,
+      subaccountCode: data.subaccount?.subaccount_code || null,
     };
   }
 
@@ -98,6 +109,18 @@ export class PaystackProvider extends PaymentProvider {
       `/bank/resolve?account_number=${encodeURIComponent(accountNumber)}&bank_code=${encodeURIComponent(bankCode)}`,
     );
     return { accountName: data.account_name, accountNumber: data.account_number };
+  }
+
+  async createSubaccount(input: { businessName: string; bankCode: string; accountNumber: string; description?: string }): Promise<string> {
+    const data = await this.request<{ subaccount_code: string }>('POST', '/subaccount', {
+      business_name: input.businessName.slice(0, 100),
+      settlement_bank: input.bankCode,
+      account_number: input.accountNumber,
+      // Slotty's share is set per transaction via transaction_charge, never as a percentage.
+      percentage_charge: 0,
+      ...(input.description ? { description: input.description.slice(0, 200) } : {}),
+    });
+    return data.subaccount_code;
   }
 
   async createTransferRecipient(input: { name: string; accountNumber: string; bankCode: string }): Promise<string> {

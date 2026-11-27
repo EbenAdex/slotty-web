@@ -24,6 +24,8 @@ export const AuditAction = {
   BankDetailsChangeRequested: 'host.bank_details.change_requested',
   BankDetailsChangeApproved: 'host.bank_details.change_approved',
   BankDetailsChangeRejected: 'host.bank_details.change_rejected',
+  BankDetailsLinked: 'host.bank_details.linked',
+  SettlementSubaccountCreated: 'host.settlement_subaccount.created',
   RefundRequested: 'refund.requested',
   RefundApproved: 'refund.approved',
   RefundSecondApproved: 'refund.second_approved',

@@ -33,6 +33,11 @@ export class Payment {
   @Prop()
   accessCode?: string;
 
+  /** Host subaccount this transaction was split to (null = whole amount to Slotty). */
+  @Prop({ type: String }) subaccountCode?: string | null;
+  /** Flat transaction_charge (Slotty's fee, kobo) sent with a split transaction. */
+  @Prop({ type: Number }) transactionChargeMinor?: number | null;
+
   @Prop({ type: String }) providerTransactionId?: string | null;
   /** Amount the provider reports as actually paid. */
   @Prop({ type: Number }) paidAmountMinor?: number | null;

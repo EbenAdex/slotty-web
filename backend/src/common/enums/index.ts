@@ -66,6 +66,18 @@ export enum OrderStatus {
   Cancelled = 'CANCELLED',
 }
 
+/** Where the money of a paid order settled. */
+export enum SettlementMode {
+  /**
+   * Split at Paystack: ticket face value settled straight to the host's
+   * subaccount, only Slotty's fee to Slotty. Never part of the manual
+   * payout (withdrawal) balance.
+   */
+  DirectSplitSettled = 'DIRECT_SPLIT_SETTLED',
+  /** Whole amount settled to Slotty; host share is paid out via manual payouts (legacy). */
+  PlatformBalance = 'PLATFORM_BALANCE',
+}
+
 export enum ReservationStatus {
   Active = 'ACTIVE',
   Converted = 'CONVERTED',

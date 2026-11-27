@@ -20,6 +20,7 @@ interface FakeTransaction {
   paidAmountMinor: number;
   currency: string;
   status: ProviderTransactionStatus;
+  split: InitializePaymentInput['split'] | null;
 }
 
 /**
@@ -33,6 +34,7 @@ export class FakePaymentProvider extends PaystackProvider {
   readonly transactions = new Map<string, FakeTransaction>();
   readonly refunds: { transactionReference: string; amountMinor: number; id: string }[] = [];
   readonly transfers: { reference: string; amountMinor: number; recipientCode: string }[] = [];
+  readonly subaccounts: { code: string; businessName: string; bankCode: string; accountNumber: string }[] = [];
   failInitialize = false;
   accountName = 'OBI ADAEZE CHIOMA';
 
@@ -48,6 +50,7 @@ export class FakePaymentProvider extends PaystackProvider {
       paidAmountMinor: 0,
       currency: input.currency,
       status: 'pending',
+      split: input.split ?? null,
     });
     return { authorizationUrl: `https://checkout.paystack.test/${input.reference}`, accessCode: `ac_${input.reference}`, reference: input.reference };
   }
@@ -63,6 +66,7 @@ export class FakePaymentProvider extends PaystackProvider {
       paidAt: tx?.status === 'success' ? new Date() : null,
       channel: tx?.status === 'success' ? 'card' : null,
       gatewayResponse: tx?.status ?? null,
+      subaccountCode: tx?.split?.subaccountCode ?? null,
     };
   }
 
@@ -78,6 +82,12 @@ export class FakePaymentProvider extends PaystackProvider {
 
   override async resolveAccount(accountNumber: string): Promise<ResolvedAccount> {
     return { accountName: this.accountName, accountNumber };
+  }
+
+  override async createSubaccount(input: { businessName: string; bankCode: string; accountNumber: string }): Promise<string> {
+    const code = `ACCT_test${this.subaccounts.length + 1}`;
+    this.subaccounts.push({ code, ...input });
+    return code;
   }
 
   override async createTransferRecipient(): Promise<string> {

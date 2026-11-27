@@ -4364,7 +4364,7 @@
     },
     "/api/v1/hosts/me/bank-account": {
       "post": {
-        "description": "Resolves the account with the bank; the name must match your legal name. Applies after admin approval.",
+        "description": "Resolves the NUBAN with the bank via Paystack; the account name must match your legal, display or organisation name. First account: a Paystack subaccount is created immediately (status LINKED) and paid ticket sales settle straight to it. Replacing an existing account: status PENDING until an admin approves the change.",
         "operationId": "Hosts_requestBankChange",
         "parameters": [],
         "requestBody": {
@@ -4452,7 +4452,7 @@
             "bearer": []
           }
         ],
-        "summary": "Request payout bank details change",
+        "summary": "Link (or change) the settlement bank account",
         "tags": [
           "Hosts"
         ]
@@ -6236,6 +6236,7 @@
     },
     "/api/v1/host/events/{eventId}/publish": {
       "post": {
+        "description": "Events with any paid ticket type (priceMinor > 0) require a linked settlement bank account (Paystack subaccount, see POST /hosts/me/bank-account); otherwise 422 PAYOUT_ACCOUNT_REQUIRED. Free events publish without one.",
         "operationId": "HostEvents_publish",
         "parameters": [
           {
@@ -7040,7 +7041,7 @@
     },
     "/api/v1/checkout": {
       "post": {
-        "description": "Reserves tickets for 10 minutes and returns Paystack payment instructions. Free orders are confirmed immediately. Prices and fees are computed on the server. Send an Idempotency-Key header so retries never create duplicate orders.",
+        "description": "Reserves tickets for 10 minutes and returns Paystack payment instructions. Free orders are confirmed immediately. Prices and fees are computed on the server. Send an Idempotency-Key header so retries never create duplicate orders. Paid orders are split at Paystack: the host's subaccount receives the ticket face value and Slotty's service fee (feeMinor) is sent as a flat transaction_charge, with Slotty bearing the Paystack gateway fee.",
         "operationId": "Orders_startCheckout",
         "parameters": [
           {
@@ -7154,7 +7155,7 @@
     },
     "/api/v1/orders/{reference}/status": {
       "get": {
-        "description": "If still awaiting payment, the server verifies with Paystack before answering. Returns no personal data.",
+        "description": "Poll this from /checkout/complete. While the order is still PENDING, AWAITING_PAYMENT or EXPIRED, the server verifies the payment directly with Paystack (GET /transaction/verify/:reference) as a fallback to the webhook, and issues tickets (and the QR email) if it was paid. Returns no personal data.",
         "operationId": "Orders_status",
         "parameters": [
           {
@@ -12412,6 +12413,31 @@
           "token"
         ]
       },
+      "SocialsResponseDto": {
+        "type": "object",
+        "properties": {
+          "instagram": {
+            "type": "string",
+            "example": "lagosjazz",
+            "nullable": true
+          },
+          "twitter": {
+            "type": "string",
+            "example": "lagosjazz",
+            "nullable": true
+          },
+          "tiktok": {
+            "type": "string",
+            "example": "lagosjazz",
+            "nullable": true
+          },
+          "website": {
+            "type": "string",
+            "example": "https://lagosjazz.ng",
+            "nullable": true
+          }
+        }
+      },
       "UserResponseDto": {
         "type": "object",
         "properties": {
@@ -12462,6 +12488,9 @@
               "DELETED"
             ]
           },
+          "socials": {
+            "$ref": "#/components/schemas/SocialsResponseDto"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -12474,8 +12503,38 @@
           "hasPassword",
           "roles",
           "status",
+          "socials",
           "createdAt"
         ]
+      },
+      "SocialsDto": {
+        "type": "object",
+        "properties": {
+          "instagram": {
+            "type": "string",
+            "example": "@lagosjazz",
+            "nullable": true,
+            "description": "Instagram: a handle like @name or a profile link. \"\" or null removes it."
+          },
+          "twitter": {
+            "type": "string",
+            "example": "@lagosjazz",
+            "nullable": true,
+            "description": "X / Twitter: a handle like @name or a profile link. \"\" or null removes it."
+          },
+          "tiktok": {
+            "type": "string",
+            "example": "@lagosjazz",
+            "nullable": true,
+            "description": "TikTok: a handle like @name or a profile link. \"\" or null removes it."
+          },
+          "website": {
+            "type": "string",
+            "example": "https://lagosjazz.ng",
+            "nullable": true,
+            "description": "http(s) URL. \"\" or null removes it."
+          }
+        }
       },
       "UpdateProfileDto": {
         "type": "object",
@@ -12483,6 +12542,14 @@
           "fullName": {
             "type": "string",
             "example": "Ada Obi"
+          },
+          "socials": {
+            "description": "Partial update: only the keys sent change; \"\" or null removes a handle",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SocialsDto"
+              }
+            ]
           }
         }
       },
@@ -13230,6 +13297,12 @@
           "accountName": {
             "type": "string"
           },
+          "subaccountCode": {
+            "type": "string",
+            "nullable": true,
+            "example": "ACCT_8f4k1eq7ml0rlc7",
+            "description": "Paystack subaccount ticket sales settle to"
+          },
           "verifiedAt": {
             "format": "date-time",
             "type": "string"
@@ -13291,6 +13364,20 @@
               }
             ]
           },
+          "subaccountCode": {
+            "type": "string",
+            "nullable": true,
+            "example": "ACCT_8f4k1eq7ml0rlc7",
+            "description": "Linked Paystack subaccount; required to publish paid events"
+          },
+          "accountName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Settlement bank account name as resolved by the bank"
+          },
+          "socials": {
+            "$ref": "#/components/schemas/SocialsResponseDto"
+          },
           "maxCapacityPerTicketType": {
             "type": "number",
             "description": "Max capacity per ticket type for this host; null = no cap",
@@ -13310,6 +13397,7 @@
           "displayName",
           "verificationStatus",
           "isVerified",
+          "socials",
           "maxCapacityPerTicketType",
           "earlyPayoutEnabled",
           "createdAt"
@@ -13732,8 +13820,8 @@
         "properties": {
           "percentBps": {
             "type": "number",
-            "example": 350,
-            "description": "Percentage fee in basis points (350 = 3.5%)"
+            "example": 250,
+            "description": "Percentage fee in basis points (250 = 2.5%)"
           },
           "flatMinorPerPaidTicket": {
             "type": "number",
@@ -13825,6 +13913,14 @@
           },
           "bio": {
             "type": "string"
+          },
+          "socials": {
+            "description": "Public social handles; only the keys sent change, \"\" or null removes one",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SocialsDto"
+              }
+            ]
           }
         },
         "required": [
@@ -13845,6 +13941,14 @@
           },
           "avatarUrl": {
             "type": "string"
+          },
+          "socials": {
+            "description": "Public social handles; only the keys sent change, \"\" or null removes one",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SocialsDto"
+              }
+            ]
           }
         }
       },
@@ -13855,6 +13959,14 @@
             "type": "string",
             "example": "Adaeze Chioma Obi",
             "description": "Full legal name; the payout bank account name must match it"
+          },
+          "socials": {
+            "description": "Public social handles; only the keys sent change, \"\" or null removes one",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SocialsDto"
+              }
+            ]
           }
         },
         "required": [
@@ -13879,8 +13991,18 @@
       "BankChangeRequestResponseDto": {
         "type": "object",
         "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "LINKED",
+              "PENDING"
+            ],
+            "description": "LINKED: first bank account, subaccount created and active now. PENDING: replaces an existing account; applies after admin approval."
+          },
           "approvalId": {
-            "type": "string"
+            "type": "string",
+            "nullable": true,
+            "description": "Set when status is PENDING"
           },
           "bankName": {
             "type": "string"
@@ -13889,24 +14011,26 @@
             "type": "string"
           },
           "accountName": {
-            "type": "string"
+            "type": "string",
+            "description": "Account name as resolved by the bank"
           },
           "nameMatches": {
             "type": "boolean",
-            "description": "Whether the bank account name matches the verified legal name"
+            "description": "Whether the bank account name matches the host legal, display or organisation name"
           },
-          "status": {
+          "subaccountCode": {
             "type": "string",
-            "example": "PENDING"
+            "nullable": true,
+            "example": "ACCT_8f4k1eq7ml0rlc7",
+            "description": "Paystack subaccount code (set when status is LINKED)"
           }
         },
         "required": [
-          "approvalId",
+          "status",
           "bankName",
           "accountNumberLast4",
           "accountName",
-          "nameMatches",
-          "status"
+          "nameMatches"
         ]
       },
       "BankDetailsDto": {
@@ -13950,6 +14074,9 @@
             "type": "boolean",
             "description": "Verified host badge"
           },
+          "socials": {
+            "$ref": "#/components/schemas/SocialsResponseDto"
+          },
           "memberSince": {
             "format": "date-time",
             "type": "string"
@@ -13959,6 +14086,7 @@
           "hostId",
           "displayName",
           "isVerified",
+          "socials",
           "memberSince"
         ]
       },
@@ -15431,6 +15559,15 @@
             "type": "object",
             "nullable": true
           },
+          "settlementMode": {
+            "type": "string",
+            "enum": [
+              "DIRECT_SPLIT_SETTLED",
+              "PLATFORM_BALANCE"
+            ],
+            "nullable": true,
+            "description": "DIRECT_SPLIT_SETTLED: face value settled straight to the host subaccount at Paystack. PLATFORM_BALANCE: settled to Slotty (legacy). Null for free or unpaid orders."
+          },
           "refundPolicy": {
             "$ref": "#/components/schemas/RefundPolicyResponseDto"
           },
@@ -16532,6 +16669,10 @@
           "earlyAvailableMinor": {
             "type": "number"
           },
+          "directSettledMinor": {
+            "type": "number",
+            "description": "Host earnings Paystack already settled straight to the host bank account (DIRECT_SPLIT_SETTLED orders). Not part of the withdrawable balance."
+          },
           "holdHoursAfterEventEnd": {
             "type": "number"
           }
@@ -16546,6 +16687,7 @@
           "inFlightPayoutsMinor",
           "availableMinor",
           "earlyAvailableMinor",
+          "directSettledMinor",
           "holdHoursAfterEventEnd"
         ]
       },

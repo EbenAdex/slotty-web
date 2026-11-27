@@ -78,7 +78,9 @@ export class OrdersController {
     summary: 'Start checkout (guests welcome)',
     description:
       'Reserves tickets for 10 minutes and returns Paystack payment instructions. Free orders are confirmed immediately. ' +
-      'Prices and fees are computed on the server. Send an Idempotency-Key header so retries never create duplicate orders.',
+      'Prices and fees are computed on the server. Send an Idempotency-Key header so retries never create duplicate orders. ' +
+      "Paid orders are split at Paystack: the host's subaccount receives the ticket face value and Slotty's service fee " +
+      '(feeMinor) is sent as a flat transaction_charge, with Slotty bearing the Paystack gateway fee.',
   })
   @ApiHeader({ name: 'Idempotency-Key', required: false, description: '8-100 chars; reuse the same key when retrying the same checkout' })
   @ApiEnvelope(CheckoutResponseDto, { status: HttpStatus.CREATED })
@@ -97,14 +99,17 @@ export class OrdersController {
   @Get('orders/:reference/status')
   @ApiOperation({
     summary: 'Order status (for the payment return page)',
-    description: 'If still awaiting payment, the server verifies with Paystack before answering. Returns no personal data.',
+    description:
+      'Poll this from /checkout/complete. While the order is still PENDING, AWAITING_PAYMENT or EXPIRED, the server verifies the ' +
+      'payment directly with Paystack (GET /transaction/verify/:reference) as a fallback to the webhook, and issues tickets ' +
+      '(and the QR email) if it was paid. Returns no personal data.',
   })
   @ApiEnvelope(OrderStatusDto)
   @ApiErrors(HttpStatus.NOT_FOUND)
   async status(@Param('reference') reference: string): Promise<OrderStatusDto> {
     let order = await this.orders.getByReference(reference);
-    if (order.status === OrderStatus.AwaitingPayment && order.paymentReference) {
-      await this.fulfillment.confirmPayment(order.paymentReference, 'VERIFY').catch(() => undefined);
+    // Webhook fallback: verify with Paystack directly while the order is still unpaid.
+    if ((await this.fulfillment.verifyUnpaidOrder(order)) !== null) {
       order = await this.orders.getByReference(reference);
     }
     return { reference: order.reference, status: order.status, ticketCount: order.ticketCount, expiresAt: order.expiresAt, eventTitle: await this.orders.eventTitle(order) };

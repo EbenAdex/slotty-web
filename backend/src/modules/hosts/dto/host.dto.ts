@@ -1,6 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString, IsUrl, Length, Matches, MaxLength } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsOptional, IsString, IsUrl, Length, Matches, MaxLength, ValidateNested } from 'class-validator';
 import { HostVerificationStatus } from '../../../common/enums';
+import { SocialsDto, SocialsResponseDto, toSocialsResponse } from '../../../common/socials';
 import { HostProfileDocument } from '../schemas/host-profile.schema';
 
 export class OnboardHostDto {
@@ -15,6 +17,10 @@ export class OnboardHostDto {
   @ApiPropertyOptional()
   @IsOptional() @IsString() @MaxLength(2000)
   bio?: string;
+
+  @ApiPropertyOptional({ type: SocialsDto, description: 'Public social handles; only the keys sent change, "" or null removes one' })
+  @IsOptional() @ValidateNested() @Type(() => SocialsDto)
+  socials?: SocialsDto;
 }
 
 export class UpdateHostProfileDto {
@@ -22,12 +28,20 @@ export class UpdateHostProfileDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(160) organisationName?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(2000) bio?: string;
   @ApiPropertyOptional() @IsOptional() @IsUrl({ protocols: ['https'], require_protocol: true }) avatarUrl?: string;
+
+  @ApiPropertyOptional({ type: SocialsDto, description: 'Public social handles; only the keys sent change, "" or null removes one' })
+  @IsOptional() @ValidateNested() @Type(() => SocialsDto)
+  socials?: SocialsDto;
 }
 
 export class SubmitVerificationDto {
   @ApiProperty({ example: 'Adaeze Chioma Obi', description: 'Full legal name; the payout bank account name must match it' })
   @IsString() @Length(3, 160)
   legalName!: string;
+
+  @ApiPropertyOptional({ type: SocialsDto, description: 'Public social handles; only the keys sent change, "" or null removes one' })
+  @IsOptional() @ValidateNested() @Type(() => SocialsDto)
+  socials?: SocialsDto;
 }
 
 export class BankDetailsDto {
@@ -49,16 +63,24 @@ export class BankDetailsResponseDto {
   @ApiProperty() bankName!: string;
   @ApiProperty({ example: '6789' }) accountNumberLast4!: string;
   @ApiProperty() accountName!: string;
+  @ApiPropertyOptional({ type: String, nullable: true, example: 'ACCT_8f4k1eq7ml0rlc7', description: 'Paystack subaccount ticket sales settle to' })
+  subaccountCode!: string | null;
   @ApiProperty() verifiedAt!: Date;
 }
 
 export class BankChangeRequestResponseDto {
-  @ApiProperty() approvalId!: string;
+  @ApiProperty({
+    enum: ['LINKED', 'PENDING'],
+    description: 'LINKED: first bank account, subaccount created and active now. PENDING: replaces an existing account; applies after admin approval.',
+  })
+  status!: 'LINKED' | 'PENDING';
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Set when status is PENDING' }) approvalId!: string | null;
   @ApiProperty() bankName!: string;
   @ApiProperty() accountNumberLast4!: string;
-  @ApiProperty() accountName!: string;
-  @ApiProperty({ description: 'Whether the bank account name matches the verified legal name' }) nameMatches!: boolean;
-  @ApiProperty({ example: 'PENDING' }) status!: string;
+  @ApiProperty({ description: 'Account name as resolved by the bank' }) accountName!: string;
+  @ApiProperty({ description: 'Whether the bank account name matches the host legal, display or organisation name' }) nameMatches!: boolean;
+  @ApiPropertyOptional({ type: String, nullable: true, example: 'ACCT_8f4k1eq7ml0rlc7', description: 'Paystack subaccount code (set when status is LINKED)' })
+  subaccountCode!: string | null;
 }
 
 export class HostProfileResponseDto {
@@ -73,6 +95,10 @@ export class HostProfileResponseDto {
   @ApiPropertyOptional({ nullable: true }) verificationNote?: string | null;
   @ApiProperty() isVerified!: boolean;
   @ApiPropertyOptional({ type: BankDetailsResponseDto, nullable: true }) bankDetails!: BankDetailsResponseDto | null;
+  @ApiPropertyOptional({ type: String, nullable: true, example: 'ACCT_8f4k1eq7ml0rlc7', description: 'Linked Paystack subaccount; required to publish paid events' })
+  subaccountCode!: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Settlement bank account name as resolved by the bank' }) accountName!: string | null;
+  @ApiProperty({ type: SocialsResponseDto }) socials!: SocialsResponseDto;
   @ApiProperty({ description: 'Max capacity per ticket type for this host; null = no cap', nullable: true, type: Number })
   maxCapacityPerTicketType!: number | null;
   @ApiProperty() earlyPayoutEnabled!: boolean;
@@ -86,6 +112,7 @@ export class PublicHostProfileDto {
   @ApiPropertyOptional() bio?: string;
   @ApiPropertyOptional() avatarUrl?: string;
   @ApiProperty({ description: 'Verified host badge' }) isVerified!: boolean;
+  @ApiProperty({ type: SocialsResponseDto }) socials!: SocialsResponseDto;
   @ApiProperty() memberSince!: Date;
 }
 
@@ -97,6 +124,7 @@ export function toPublicHostProfile(profile: HostProfileDocument): PublicHostPro
     bio: profile.bio,
     avatarUrl: profile.avatarUrl,
     isVerified: profile.verificationStatus === HostVerificationStatus.Verified,
+    socials: toSocialsResponse(profile.socials),
     memberSince: profile.createdAt,
   };
 }
@@ -120,9 +148,13 @@ export function toHostProfileResponse(profile: HostProfileDocument, capacityCap:
             bankName: profile.bankDetails.bankName,
             accountNumberLast4: profile.bankDetails.accountNumberLast4,
             accountName: profile.bankDetails.accountName,
+            subaccountCode: profile.bankDetails.subaccountCode ?? null,
             verifiedAt: profile.bankDetails.verifiedAt,
           }
         : null,
+    subaccountCode: includeFinance ? (profile.bankDetails?.subaccountCode ?? null) : null,
+    accountName: includeFinance ? (profile.bankDetails?.accountName ?? null) : null,
+    socials: toSocialsResponse(profile.socials),
     maxCapacityPerTicketType: capacityCap,
     earlyPayoutEnabled: profile.earlyPayoutEnabled,
     createdAt: profile.createdAt,

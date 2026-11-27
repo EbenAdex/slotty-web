@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model, mongo, Types } from 'mongoose';
 import { ApprovalType, HostVerificationStatus, NotificationChannel, Role } from '../../common/enums';
+import { SocialsDto, socialsUpdate } from '../../common/socials';
 import { AppException, ErrorCode } from '../../common/exceptions/app.exception';
 import { decryptSecret, encryptSecret } from '../../common/utils/crypto.util';
 import { AppConfig } from '../../config/configuration';
@@ -65,10 +66,11 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
           [{ userId: user._id, displayName: dto.displayName.trim(), organisationName: dto.organisationName?.trim(), bio: dto.bio }],
           { session },
         );
+        await this.applySocials(created._id, dto.socials, session);
         await this.users.addRole(user._id, Role.Host, session);
         return created;
       });
-      return profile;
+      return dto.socials ? this.getByUserId(userId) : profile;
     } catch (error) {
       if (error instanceof mongo.MongoServerError && error.code === 11000) {
         throw AppException.conflict(ErrorCode.Conflict, 'You are already a host');
@@ -88,13 +90,28 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
   }
 
   async update(userId: string, dto: UpdateHostProfileDto): Promise<HostProfileDocument> {
-    const profile = await this.profileModel.findOneAndUpdate({ userId: new Types.ObjectId(userId) }, { $set: dto }, { new: true }).exec();
+    const { socials, ...fields } = dto;
+    const social = socialsUpdate(socials);
+    const $set = { ...fields, ...social.$set };
+    const update = { ...(Object.keys($set).length ? { $set } : {}), ...(Object.keys(social.$unset).length ? { $unset: social.$unset } : {}) };
+    const profile = await this.profileModel.findOneAndUpdate({ userId: new Types.ObjectId(userId) }, update, { new: true }).exec();
     if (!profile) throw AppException.notFound('Host profile');
     return profile;
   }
 
-  async submitVerification(userId: string, legalName: string): Promise<HostProfileDocument> {
-    const profile = await this.getByUserId(userId);
+  /** Partial socials update: only keys present in the patch change. */
+  private async applySocials(profileId: Types.ObjectId, patch: SocialsDto | undefined, session?: ClientSession): Promise<void> {
+    const { $set, $unset } = socialsUpdate(patch);
+    if (!Object.keys($set).length && !Object.keys($unset).length) return;
+    await this.profileModel.updateOne(
+      { _id: profileId },
+      { ...(Object.keys($set).length ? { $set } : {}), ...(Object.keys($unset).length ? { $unset } : {}) },
+      { session },
+    );
+  }
+
+  async submitVerification(userId: string, legalName: string, socials?: SocialsDto): Promise<HostProfileDocument> {
+    let profile = await this.getByUserId(userId);
     if (profile.verificationStatus === HostVerificationStatus.Verified) {
       throw AppException.conflict(ErrorCode.Conflict, 'You are already verified');
     }
@@ -102,7 +119,12 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
     profile.verificationStatus = HostVerificationStatus.Pending;
     profile.verificationSubmittedAt = new Date();
     profile.verificationNote = null;
-    return profile.save();
+    await profile.save();
+    if (socials) {
+      await this.applySocials(profile._id, socials);
+      profile = await this.getByUserId(userId);
+    }
+    return profile;
   }
 
   /** Max capacity per ticket type for this host (null = no cap). */
@@ -123,26 +145,73 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
   }
 
   /**
-   * Requests new payout bank details. The account is resolved with the bank
-   * via Paystack, the name is compared with the verified legal name, and the
-   * change only applies after an admin approves it (second approval).
+   * Saves the host's settlement bank account.
+   *
+   * The NUBAN is resolved with the bank via Paystack and the resolved account
+   * name must match the host's legal, display or organisation name.
+   *
+   *  - First account: a Paystack subaccount is created at once and stored, so
+   *    paid ticket sales settle straight to the host (zero custody).
+   *  - Replacing an existing account: goes to an admin for approval (so a
+   *    hijacked session cannot silently redirect sales); the new subaccount
+   *    is created once the change is approved.
    */
   async requestBankDetailsChange(userId: string, bankCode: string, accountNumber: string): Promise<BankChangeRequestResponseDto> {
     const profile = await this.getByUserId(userId);
-    if (!profile.legalName) {
-      throw AppException.unprocessable(ErrorCode.HostNotVerified, 'Submit your legal name for verification before adding a bank account');
-    }
     const banks = await this.payments.listBanks();
     const bank = banks.find((b) => b.code === bankCode);
     if (!bank) throw AppException.badRequest(ErrorCode.ValidationFailed, 'Unknown bank');
     const resolved = await this.payments.resolveAccount(accountNumber, bankCode);
-    const nameMatches = namesMatch(resolved.accountName, profile.legalName);
+    const candidates = [profile.legalName, profile.displayName, profile.organisationName].filter((n): n is string => !!n);
+    const nameMatches = candidates.some((name) => namesMatch(resolved.accountName, name));
     if (!nameMatches) {
       throw AppException.unprocessable(
         ErrorCode.BankNameMismatch,
-        `The account name "${resolved.accountName}" does not match your verified name. Payouts can only go to your own account.`,
+        `The account name "${resolved.accountName}" does not match your legal or host name. Ticket sales can only settle to your own account.`,
       );
     }
+    const last4 = accountNumber.slice(-4);
+
+    if (!profile.bankDetails) {
+      const subaccountCode = await this.payments.createSubaccount({
+        businessName: profile.organisationName || profile.displayName,
+        bankCode,
+        accountNumber,
+        description: `Slotty host ${String(profile.userId)}`,
+      });
+      const linked = await this.profileModel
+        .findOneAndUpdate(
+          // Only while still unlinked: a concurrent request can never overwrite an account.
+          { _id: profile._id, bankDetails: null },
+          {
+            $set: {
+              bankDetails: {
+                bankCode,
+                bankName: bank.name,
+                accountNumberEncrypted: encryptSecret(accountNumber, this.key()),
+                accountNumberLast4: last4,
+                accountName: resolved.accountName,
+                recipientCode: null,
+                subaccountCode,
+                verifiedAt: new Date(),
+              },
+            },
+          },
+          { new: true },
+        )
+        .exec();
+      if (!linked) throw AppException.conflict(ErrorCode.Conflict, 'A bank account was linked at the same time. Refresh and try again.');
+      await this.audit.record({
+        actorId: userId,
+        actorType: ActorType.User,
+        action: AuditAction.BankDetailsLinked,
+        targetType: 'HostProfile',
+        targetId: profile.id,
+        after: { bankName: bank.name, accountNumberLast4: last4, accountName: resolved.accountName, subaccountCode },
+      });
+      return { status: 'LINKED', approvalId: null, bankName: bank.name, accountNumberLast4: last4, accountName: resolved.accountName, nameMatches, subaccountCode };
+    }
+
     const payload: BankChangePayload = { bankCode, bankName: bank.name, accountNumber, accountName: resolved.accountName };
     const approval = await this.approvals.create({
       type: ApprovalType.BankDetailsChange,
@@ -154,10 +223,10 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
         hostDisplayName: profile.displayName,
         legalName: profile.legalName,
         bankName: bank.name,
-        accountNumberLast4: accountNumber.slice(-4),
+        accountNumberLast4: last4,
         accountName: resolved.accountName,
         nameMatches,
-        replacesExisting: !!profile.bankDetails,
+        replacesExisting: true,
       },
       encryptedPayload: encryptSecret(JSON.stringify(payload), this.key()),
     });
@@ -167,16 +236,9 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
       action: AuditAction.BankDetailsChangeRequested,
       targetType: 'HostProfile',
       targetId: profile.id,
-      after: { bankName: bank.name, accountNumberLast4: accountNumber.slice(-4), accountName: resolved.accountName },
+      after: { bankName: bank.name, accountNumberLast4: last4, accountName: resolved.accountName },
     });
-    return {
-      approvalId: approval.id,
-      bankName: bank.name,
-      accountNumberLast4: accountNumber.slice(-4),
-      accountName: resolved.accountName,
-      nameMatches,
-      status: approval.status,
-    };
+    return { status: 'PENDING', approvalId: approval.id, bankName: bank.name, accountNumberLast4: last4, accountName: resolved.accountName, nameMatches, subaccountCode: null };
   }
 
   // ---- ApprovalHandler (bank details) ------------------------------------------
@@ -199,8 +261,9 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
             accountNumberEncrypted: encryptSecret(payload.accountNumber, this.key()),
             accountNumberLast4: payload.accountNumber.slice(-4),
             accountName: payload.accountName,
-            // Transfer recipient is created after commit (external call).
+            // Settlement subaccount and transfer recipient are created after commit (external calls).
             recipientCode: null,
+            subaccountCode: null,
             verifiedAt: new Date(),
           },
         },
@@ -238,10 +301,67 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
 
   async afterDecision({ approval }: ApprovalDecisionContext, approved: boolean): Promise<void> {
     if (!approved) return;
-    // Create the Paystack transfer recipient now; payouts retry this if it fails here.
+    // Settlement subaccount for split payments; checkout and publish retry this if it fails here.
+    await this.ensureSubaccount(approval.targetId).catch((error: unknown) =>
+      this.logger.error({ msg: 'Could not create settlement subaccount', hostProfileId: String(approval.targetId), error: (error as Error).message }),
+    );
+    // Transfer recipient for legacy manual payouts; payouts retry this if it fails here.
     await this.ensureTransferRecipient(approval.targetId).catch((error: unknown) =>
       this.logger.error({ msg: 'Could not create transfer recipient', hostProfileId: String(approval.targetId), error: (error as Error).message }),
     );
+  }
+
+  /**
+   * Returns the Paystack subaccount code for the host's bank account,
+   * creating it when missing (after an approved bank change, or for accounts
+   * linked before split settlement existed). Throws if no account is on file.
+   */
+  async ensureSubaccount(profileId: Types.ObjectId): Promise<string> {
+    const profile = await this.profileModel.findById(profileId).select('+bankDetails.accountNumberEncrypted').exec();
+    if (!profile?.bankDetails) {
+      throw AppException.unprocessable(ErrorCode.PayoutAccountRequired, 'Add a bank account to receive ticket sales');
+    }
+    if (profile.bankDetails.subaccountCode) return profile.bankDetails.subaccountCode;
+    const { bankCode, accountNumberLast4 } = profile.bankDetails;
+    const code = await this.payments.createSubaccount({
+      businessName: profile.organisationName || profile.displayName,
+      bankCode,
+      accountNumber: decryptSecret(profile.bankDetails.accountNumberEncrypted, this.key()),
+      description: `Slotty host ${String(profile.userId)}`,
+    });
+    // Store only if the bank account is still the one the subaccount was made for.
+    const stored = await this.profileModel
+      .findOneAndUpdate(
+        { _id: profile._id, 'bankDetails.bankCode': bankCode, 'bankDetails.accountNumberLast4': accountNumberLast4, 'bankDetails.subaccountCode': null },
+        { $set: { 'bankDetails.subaccountCode': code } },
+        { new: true },
+      )
+      .exec();
+    if (!stored) {
+      // Lost a race with a concurrent creation or a bank change: use what is on file now.
+      const current = await this.profileModel.findById(profile._id).exec();
+      if (current?.bankDetails?.subaccountCode) return current.bankDetails.subaccountCode;
+      throw AppException.conflict(ErrorCode.Conflict, 'The bank account changed while it was being linked. Please try again.');
+    }
+    await this.audit.recordSafely({
+      actorType: ActorType.System,
+      action: AuditAction.SettlementSubaccountCreated,
+      targetType: 'HostProfile',
+      targetId: profile.id,
+      after: { subaccountCode: code, accountNumberLast4 },
+    });
+    return code;
+  }
+
+  /** Subaccount for a host user's paid sales, or null when none is available right now. */
+  async settlementSubaccountFor(hostUserId: string | Types.ObjectId): Promise<string | null> {
+    const profile = await this.profileModel.findOne({ userId: new Types.ObjectId(String(hostUserId)) }).exec();
+    if (!profile?.bankDetails) return null;
+    if (profile.bankDetails.subaccountCode) return profile.bankDetails.subaccountCode;
+    return this.ensureSubaccount(profile._id).catch((error: unknown) => {
+      this.logger.warn({ msg: 'Settlement subaccount unavailable', hostUserId: String(hostUserId), error: (error as Error).message });
+      return null;
+    });
   }
 
   /** Returns the Paystack recipient code, creating it if needed. */

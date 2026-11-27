@@ -103,14 +103,26 @@ export async function signIn(ctx: TestContext, email: string): Promise<Session> 
 
 export const bearer = (s: Session | string): [string, string] => ['Authorization', `Bearer ${typeof s === 'string' ? s : s.accessToken}`];
 
-/** Creates a host with verified email + phone, onboarded and ready to create events. */
-export async function createHost(ctx: TestContext, email: string, phone: string): Promise<Session> {
+/**
+ * Creates a host with verified email + phone, onboarded and ready to create
+ * events. By default also links a settlement bank account (Paystack
+ * subaccount), which paid events need before publishing.
+ */
+export async function createHost(ctx: TestContext, email: string, phone: string, opts: { bank?: boolean } = {}): Promise<Session> {
   const session = await signIn(ctx, email);
   await ctx.http.post('/api/v1/auth/contact/request').set(...bearer(session)).send({ kind: 'PHONE', value: phone }).expect(200);
   const e164 = phone.startsWith('0') ? `+234${phone.slice(1)}` : phone;
   await ctx.http.post('/api/v1/auth/contact/confirm').set(...bearer(session)).send({ kind: 'PHONE', value: phone, code: lastOtp(ctx, e164) }).expect(200);
   await ctx.http.post('/api/v1/hosts/onboard').set(...bearer(session)).send({ displayName: `Host ${email}` }).expect(201);
+  if (opts.bank !== false) await linkBankAccount(ctx, session);
   return session;
+}
+
+/** Links a bank account whose resolved name (fake provider) matches the submitted legal name. */
+export async function linkBankAccount(ctx: TestContext, host: Session): Promise<string> {
+  await ctx.http.post('/api/v1/hosts/me/verification').set(...bearer(host)).send({ legalName: 'Adaeze Chioma Obi' }).expect(201);
+  const res = await ctx.http.post('/api/v1/hosts/me/bank-account').set(...bearer(host)).send({ bankCode: '058', accountNumber: '0123456789' }).expect(201);
+  return res.body.data.subaccountCode as string;
 }
 
 export interface EventSetup {

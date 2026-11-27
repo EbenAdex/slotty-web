@@ -31,6 +31,8 @@ export class UsersController {
   @ApiOperation({ summary: 'Update my profile', description: 'Email and phone changes go through OTP verification endpoints under /auth.' })
   @ApiEnvelope(UserResponseDto)
   async update(@CurrentUser() auth: AuthUser, @Body() dto: UpdateProfileDto): Promise<UserResponseDto> {
-    return toUserResponse(await this.users.updateProfile(auth.id, { fullName: dto.fullName?.trim() }));
+    const user = await this.users.updateProfile(auth.id, { fullName: dto.fullName?.trim(), socials: dto.socials });
+    const withHash = await this.userModel.findById(auth.id, { passwordHash: 1 }).select('+passwordHash').lean().exec();
+    return toUserResponse(user, !!withHash?.passwordHash);
   }
 }

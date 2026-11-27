@@ -1,6 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 import { HostVerificationStatus } from '../../../common/enums';
+import { Socials, SocialsSchema } from '../../../common/socials';
 
 @Schema({ _id: false })
 export class BankDetails {
@@ -11,8 +12,14 @@ export class BankDetails {
   @Prop({ required: true }) accountNumberLast4!: string;
   /** Account name as resolved by the bank (via Paystack), used for name matching. */
   @Prop({ required: true }) accountName!: string;
-  /** Paystack transfer recipient code, created on approval. */
+  /** Paystack transfer recipient code (legacy manual payouts), created lazily. */
   @Prop({ type: String }) recipientCode?: string | null;
+  /**
+   * Paystack subaccount (ACCT_...) for this bank account. Paid checkouts are
+   * split at Paystack: ticket face value settles straight to this account and
+   * only Slotty's fee settles to Slotty (zero custody).
+   */
+  @Prop({ type: String }) subaccountCode?: string | null;
   @Prop({ required: true }) verifiedAt!: Date;
 }
 export const BankDetailsSchema = SchemaFactory.createForClass(BankDetails);
@@ -33,6 +40,10 @@ export class HostProfile {
 
   @Prop()
   avatarUrl?: string;
+
+  /** Optional public social handles so attendees can verify the organiser. */
+  @Prop({ type: SocialsSchema })
+  socials?: Socials;
 
   /** Legal name the host verified with; bank account name must match it. */
   @Prop({ trim: true, maxlength: 160 })

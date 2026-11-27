@@ -14,6 +14,7 @@ import { TransactionRunner } from '../../database/transaction-runner.service';
 import { JobName, JobScheduler, QueueName } from '../../jobs/job-scheduler';
 import { EventsService } from '../events/events.service';
 import { EventDocument, QuestionType } from '../events/schemas/event.schema';
+import { HostsService } from '../hosts/hosts.service';
 import { PaymentProvider } from '../payments/provider/payment-provider';
 import { Payment } from '../payments/schemas/payment.schema';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
@@ -44,6 +45,7 @@ export class CheckoutService {
     @InjectModel(Order.name) private readonly orderModel: Model<Order>,
     @InjectModel(Payment.name) private readonly paymentModel: Model<Payment>,
     private readonly events: EventsService,
+    private readonly hosts: HostsService,
     private readonly ticketTypes: TicketTypesService,
     private readonly inventory: InventoryService,
     private readonly reservations: ReservationsService,
@@ -181,11 +183,31 @@ export class CheckoutService {
     return this.initializePayment(order, await this.events.getById(order.eventId));
   }
 
+  /**
+   * Zero custody: when the host has a Paystack subaccount the transaction is
+   * split at Paystack. The subaccount receives total - fee (100% of face
+   * value when the buyer pays the fee); Slotty's main account receives the
+   * fee as a flat `transaction_charge` and bears Paystack's gateway fee.
+   * Without a subaccount (legacy events) the whole amount settles to Slotty
+   * and the host is paid through manual payouts.
+   */
+  private async splitFor(order: OrderDocument): Promise<{ subaccountCode: string; transactionChargeMinor: number } | null> {
+    // The host's share must be positive and Slotty's charge smaller than the amount.
+    if (order.hostNetMinor <= 0 || order.feeMinor < 0 || order.feeMinor >= order.totalMinor) return null;
+    const subaccountCode = await this.hosts.settlementSubaccountFor(order.hostId);
+    if (!subaccountCode) {
+      this.logger.warn({ msg: 'No host subaccount; settling to platform balance', order: order.reference, hostId: String(order.hostId) });
+      return null;
+    }
+    return { subaccountCode, transactionChargeMinor: order.feeMinor };
+  }
+
   private async initializePayment(order: OrderDocument, event: EventDocument): Promise<PaymentInstructionsDto> {
     const attempt = await this.paymentModel.countDocuments({ orderId: order._id });
     // Paystack references must be unique per transaction attempt.
     const reference = attempt === 0 ? order.reference : `${order.reference}-${attempt + 1}`;
     try {
+      const split = await this.splitFor(order);
       const init = await this.payments.initializeTransaction({
         reference,
         amountMinor: order.totalMinor,
@@ -193,6 +215,7 @@ export class CheckoutService {
         email: order.buyer.email,
         callbackUrl: `${this.config.get('frontendUrl', { infer: true })}/checkout/complete?reference=${encodeURIComponent(order.reference)}`,
         metadata: { orderReference: order.reference, eventId: String(order.eventId), eventTitle: event.title.slice(0, 100), ticketCount: order.ticketCount },
+        ...(split ? { split } : {}),
       });
       await this.paymentModel.create({
         orderId: order._id,
@@ -202,6 +225,8 @@ export class CheckoutService {
         currency: order.currency,
         authorizationUrl: init.authorizationUrl,
         accessCode: init.accessCode,
+        subaccountCode: split?.subaccountCode ?? null,
+        transactionChargeMinor: split?.transactionChargeMinor ?? null,
       });
       await this.orderModel.updateOne({ _id: order._id }, { $set: { paymentReference: reference } });
       return this.instructions(reference, init.authorizationUrl, init.accessCode);

@@ -5,6 +5,7 @@ import { Role, UserSource, UserStatus } from '../../common/enums';
 import { AppException, ErrorCode } from '../../common/exceptions/app.exception';
 import { normalizeEmail, normalizePhone } from '../../common/utils/identity.util';
 import { startOfDayInLagos, addDays } from '../../common/utils/misc.util';
+import { SocialsDto, socialsUpdate } from '../../common/socials';
 import { User, UserDocument } from './schemas/user.schema';
 
 export interface CheckoutIdentityInput {
@@ -143,8 +144,12 @@ export class UsersService {
     await this.userModel.updateOne({ _id: userId }, { $pull: { roles: role } });
   }
 
-  async updateProfile(userId: string, patch: { fullName?: string }): Promise<UserDocument> {
-    const user = await this.userModel.findByIdAndUpdate(userId, { $set: patch }, { new: true }).exec();
+  async updateProfile(userId: string, patch: { fullName?: string; socials?: SocialsDto }): Promise<UserDocument> {
+    const socials = socialsUpdate(patch.socials);
+    const $set: Record<string, unknown> = { ...socials.$set };
+    if (patch.fullName !== undefined) $set.fullName = patch.fullName;
+    const update = { ...(Object.keys($set).length ? { $set } : {}), ...(Object.keys(socials.$unset).length ? { $unset: socials.$unset } : {}) };
+    const user = await this.userModel.findByIdAndUpdate(userId, update, { new: true }).exec();
     if (!user) throw AppException.notFound('User');
     return user;
   }

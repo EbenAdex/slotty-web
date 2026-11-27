@@ -1,6 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
 import { Role, UserSource, UserStatus } from '../../../common/enums';
+import { Socials, SocialsSchema } from '../../../common/socials';
 
 /**
  * One document per person. Identity is the normalised email OR E.164 phone,
@@ -35,6 +36,10 @@ export class User {
 
   @Prop({ type: String })
   googleSubject?: string | null;
+
+  /** Optional public social handles (identity signals for attendees). */
+  @Prop({ type: SocialsSchema })
+  socials?: Socials;
 
   @Prop({ type: [String], enum: Role, default: [Role.Attendee] })
   roles!: Role[];

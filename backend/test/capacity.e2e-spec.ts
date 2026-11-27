@@ -26,9 +26,9 @@ describe('Checkout and hard capacity limit (integration)', () => {
 
     const ok = await ctx.http.post('/api/v1/checkout').send(checkoutBody(eventId, [{ ticketTypeId: ticketTypeIds[0], quantity: 3 }])).expect(201);
     const order = ok.body.data.order;
-    // 3 x ₦5,000 = ₦15,000 + fee (0.5% + ₦50 per ticket by default) paid by buyer.
+    // 3 x ₦5,000 = ₦15,000 + fee (2.5% + ₦100 per paid ticket by default) paid by buyer.
     expect(order.subtotalMinor).toBe(1_500_000);
-    expect(order.feeMinor).toBe(Math.round(1_500_000 * 0.005) + 3 * 5000);
+    expect(order.feeMinor).toBe(Math.round(1_500_000 * 0.025) + 3 * 10_000);
     expect(order.totalMinor).toBe(order.subtotalMinor + order.feeMinor);
     expect(order.status).toBe('AWAITING_PAYMENT');
     expect(new Date(order.expiresAt).getTime() - Date.now()).toBeGreaterThan(9 * 60_000);

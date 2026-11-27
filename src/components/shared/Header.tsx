@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Menu, X, Settings, LogIn, UserPlus } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { useAuth } from "@/components/shared/AuthProvider";
@@ -17,6 +17,7 @@ const NAV_LINKS = [
 
 export function Header() {
   const pathname = usePathname();
+  const router = useRouter();
   const { user, hasAccount, isLoading } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -31,6 +32,33 @@ export function Header() {
   useEffect(() => {
     setMobileOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    const onAdminShortcut = (e: KeyboardEvent) => {
+      if (
+        e.altKey &&
+        e.ctrlKey &&
+        !e.shiftKey &&
+        !e.metaKey &&
+        (e.code === "KeyL" || e.key.toLowerCase() === "l")
+      ) {
+        e.preventDefault();
+        if (pathname === "/admin") {
+          router.push("/");
+          return;
+        }
+        try {
+          window.sessionStorage.setItem("slotty_admin_trigger", "1");
+        } catch {
+          // Ignore storage restrictions
+        }
+        router.push("/admin");
+      }
+    };
+
+    window.addEventListener("keydown", onAdminShortcut);
+    return () => window.removeEventListener("keydown", onAdminShortcut);
+  }, [pathname, router]);
 
   useEffect(() => {
     if (!mobileOpen) return;

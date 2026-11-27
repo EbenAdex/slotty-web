@@ -202,7 +202,7 @@ export default function HomePage() {
           apiRequest<LiveEventListItem[] | { items: LiveEventListItem[] }>("/api/v1/events", {
             skipAuth: true,
           }).catch(() => []),
-          apiRequest<string[] | { cities: string[] }>("/api/v1/events/cities", {
+          apiRequest<unknown>("/api/v1/cities", {
             skipAuth: true,
           }).catch(() => []),
         ]);
@@ -212,9 +212,28 @@ export default function HomePage() {
         const list = Array.isArray(eventsRes) ? eventsRes : eventsRes?.items || [];
         setEvents(list);
 
-        const cityList = Array.isArray(citiesRes) ? citiesRes : citiesRes?.cities || [];
-        if (cityList.length > 0) {
-          setCities(cityList);
+        const rawCities = Array.isArray(citiesRes)
+          ? citiesRes
+          : (citiesRes as { cities?: unknown[]; items?: unknown[] })?.cities ||
+            (citiesRes as { cities?: unknown[]; items?: unknown[] })?.items ||
+            [];
+
+        const normalizedCities = Array.from(
+          new Set(
+            rawCities
+              .map((c) =>
+                typeof c === "string"
+                  ? c.trim()
+                  : typeof c === "object" && c !== null && "name" in c
+                  ? String((c as { name?: unknown }).name || "").trim()
+                  : ""
+              )
+              .filter(Boolean)
+          )
+        );
+
+        if (normalizedCities.length > 0) {
+          setCities(normalizedCities);
         }
       } finally {
         if (active) setLoading(false);
@@ -576,7 +595,7 @@ export default function HomePage() {
             {
               icon: CheckCircle2,
               title: "Transparent Slotty Fees",
-              text: "Free tickets incur ₦0 fees. Paid tickets charge a simple 0.5% + ₦50 platform fee upon settlement.",
+              text: "Free tickets incur ₦0 fees. Paid tickets charge a simple 1.0% + ₦100 platform fee upon settlement.",
             },
           ].map((item) => {
             const Icon = item.icon;

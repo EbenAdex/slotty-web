@@ -183,8 +183,8 @@ export function HostPayoutManager({ bankDetails, summary, initialPayouts }: Host
               onChange={(e) => setSelectedBankName(e.target.value)}
               className="w-full px-4 py-2.5 bg-white rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
             >
-              {NIGERIAN_BANKS.map((b) => (
-                <option key={b.code} value={b.name}>
+              {NIGERIAN_BANKS.map((b, idx) => (
+            <option key={`${b.code}-${idx}`} value={b.name}>
                   {b.name}
                 </option>
               ))}

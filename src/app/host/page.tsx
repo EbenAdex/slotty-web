@@ -18,6 +18,8 @@ import {
 } from "lucide-react";
 import { apiRequest, ApiError } from "@/lib/api-client";
 import { useAuth } from "@/components/shared/AuthProvider";
+import { PhoneVerificationCard } from "@/components/auth/PhoneVerificationCard";
+import { HostBankGuard } from "@/components/host/HostBankGuard";
 import {
   CategoryDto,
   CityDto,
@@ -344,6 +346,9 @@ export default function HostEventBuilderPage() {
             </Link>
           )}
         </div>
+
+        {user && <PhoneVerificationCard />}
+        {user && isHost && <HostBankGuard />}
 
         {errorMsg && (
           <div className="p-4 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs font-mono">

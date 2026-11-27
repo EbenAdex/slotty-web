@@ -23,7 +23,8 @@ import {
   formatNairaFromMinor,
 } from "@/types/api";
 import Image from "next/image";
-import { ReportEventModal } from "@/components/events/ReportEventModal";
+import { ReportEventCard } from "@/components/events/ReportEventCard";
+import { HostTrustCard } from "@/components/host/HostTrustCard";
 
 function generateIdempotencyKey(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -323,8 +324,25 @@ export default function EventDetailAndCheckoutPage() {
                 <div>
                   Refund Policy: <span className="text-white">{event.refundPolicy.summary}</span>
                 </div>
-                <ReportEventModal eventId={event.id} eventTitle={event.title} />
               </div>
+            </div>
+
+            <div className="space-y-3">
+              {event.hostProfile && (
+                <HostTrustCard
+                  hostId={event.hostProfile.hostId}
+                  displayName={event.hostProfile.displayName}
+                  organisationName={event.hostProfile.organisationName}
+                  bio={event.hostProfile.bio}
+                  isVerified={event.hostProfile.isVerified}
+                />
+              )}
+              {event.id && (
+                <ReportEventCard
+                  eventId={event.id}
+                  userEmail={user?.email ?? undefined}
+                />
+              )}
             </div>
           </div>
 

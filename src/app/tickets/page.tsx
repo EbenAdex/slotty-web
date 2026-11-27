@@ -1,238 +1,383 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import {
-  QrCode,
+  Ticket,
   Download,
   CalendarPlus,
-  MapPin,
-  Calendar,
+  RotateCcw,
+  CreditCard,
   Loader2,
-  X,
-  ShieldCheck,
-  Ticket,
+  QrCode,
+  CheckCircle2,
+  AlertCircle,
 } from "lucide-react";
-import { API_BASE_URL, apiRequest, getStoredTokens } from "@/lib/api-client";
-import { useAuth } from "@/components/shared/AuthProvider";
-import { TicketDetailDto, TicketDto, formatNairaFromMinor } from "@/types/api";
+import { apiRequest, ApiError } from "@/lib/api-client";
+import { downloadProtectedFile } from "@/lib/download-file";
+import { formatNairaFromMinor } from "@/types/api";
+
+interface TicketItemDto {
+  id: string;
+  code?: string;
+  qrPayload?: string;
+  status: string;
+  tierName?: string;
+  ticketTypeName?: string;
+  eventTitle?: string;
+  eventSlug?: string;
+  venueName?: string;
+  startsAt?: string;
+  orderReference?: string;
+}
+
+interface OrderItemDto {
+  reference: string;
+  status: string;
+  totalMinor: number;
+  eventTitle?: string;
+  createdAt?: string;
+}
 
 export default function MyTicketsPage() {
-  const { user, isLoading: authLoading } = useAuth();
-  const [tickets, setTickets] = useState<TicketDto[]>([]);
+  const [tickets, setTickets] = useState<TicketItemDto[]>([]);
+  const [orders, setOrders] = useState<OrderItemDto[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTicket, setActiveTicket] = useState<TicketDetailDto | null>(null);
-  const [loadingQr, setLoadingQr] = useState(false);
+
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [bannerMsg, setBannerMsg] = useState<string | null>(null);
+  const [bannerErr, setBannerErr] = useState<string | null>(null);
+
+  // Refund modal state
+  const [refundRef, setRefundRef] = useState<string | null>(null);
+  const [refundReason, setRefundReason] = useState("");
+  const [submittingRefund, setSubmittingRefund] = useState(false);
+
+  const loadWallet = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [ticketsRes, ordersRes] = await Promise.all([
+        apiRequest<TicketItemDto[] | { items?: TicketItemDto[] }>("/api/v1/tickets").catch(
+          () => []
+        ),
+        apiRequest<OrderItemDto[] | { items?: OrderItemDto[] }>("/api/v1/orders").catch(
+          () => []
+        ),
+      ]);
+
+      setTickets(Array.isArray(ticketsRes) ? ticketsRes : ticketsRes?.items || []);
+      setOrders(Array.isArray(ordersRes) ? ordersRes : ordersRes?.items || []);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    if (authLoading) return;
-    if (!user) {
-      setTickets([]);
-      setLoading(false);
-      return;
-    }
+    loadWallet();
+  }, [loadWallet]);
 
-    setLoading(true);
-    apiRequest<TicketDto[]>("/api/v1/tickets")
-      .then((list) => setTickets(Array.isArray(list) ? list : []))
-      .catch(() => setTickets([]))
-      .finally(() => setLoading(false));
-  }, [user, authLoading]);
-
-  const handleOpenQr = async (ticketId: string) => {
-    setLoadingQr(true);
+  const handleDownload = async (
+    ticketId: string,
+    kind: "pdf" | "ics",
+    label: string
+  ) => {
+    setBannerErr(null);
+    setBannerMsg(null);
+    setBusyId(`${ticketId}-${kind}`);
     try {
-      const detail = await apiRequest<TicketDetailDto>(
-        `/api/v1/tickets/${encodeURIComponent(ticketId)}`
-      );
-      setActiveTicket(detail);
+      const path =
+        kind === "pdf"
+          ? `/api/v1/tickets/${encodeURIComponent(ticketId)}/pdf`
+          : `/api/v1/tickets/${encodeURIComponent(ticketId)}/calendar.ics`;
+      const ext = kind === "pdf" ? "pdf" : "ics";
+      await downloadProtectedFile(path, `slotty-ticket-${label}.${ext}`);
+    } catch {
+      setBannerErr(`Could not download ${kind.toUpperCase()} pass right now.`);
     } finally {
-      setLoadingQr(false);
+      setBusyId(null);
     }
   };
 
-  const handleAuthenticatedDownload = async (ticketId: string, kind: "pdf" | "calendar.ics") => {
-    const { accessToken } = getStoredTokens();
-    const res = await fetch(`${API_BASE_URL}/api/v1/tickets/${encodeURIComponent(ticketId)}/${kind}`, {
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-    });
-    if (!res.ok) return;
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = kind === "pdf" ? `slotty-ticket-${ticketId}.pdf` : `slotty-event-${ticketId}.ics`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const handleResumeOrderPayment = async (reference: string) => {
+    setBannerErr(null);
+    setBusyId(`pay-${reference}`);
+    try {
+      const res = await apiRequest<{
+        authorizationUrl?: string;
+        paymentUrl?: string;
+        data?: { authorizationUrl?: string };
+      }>(`/api/v1/orders/${encodeURIComponent(reference)}/pay`, {
+        method: "POST",
+      });
+      const url = res?.authorizationUrl || res?.paymentUrl || res?.data?.authorizationUrl;
+      if (url) {
+        window.location.href = url;
+      } else {
+        setBannerErr("Paystack payment link was not returned for this order.");
+      }
+    } catch (err) {
+      setBannerErr(err instanceof ApiError ? err.message : "Could not resume payment.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSubmitRefund = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!refundRef || !refundReason.trim()) return;
+    setBannerErr(null);
+    setBannerMsg(null);
+    setSubmittingRefund(true);
+    try {
+      await apiRequest(
+        `/api/v1/orders/${encodeURIComponent(refundRef)}/refund-requests`,
+        {
+          method: "POST",
+          body: { reason: refundReason.trim() },
+        }
+      );
+      setBannerMsg(`Refund request submitted for order ${refundRef}.`);
+      setRefundRef(null);
+      setRefundReason("");
+      await loadWallet();
+    } catch (err) {
+      setBannerErr(err instanceof ApiError ? err.message : "Refund request failed.");
+    } finally {
+      setSubmittingRefund(false);
+    }
   };
 
   return (
     <div className="min-h-screen bg-[#070707] text-white py-10 px-4">
       <div className="max-w-5xl mx-auto space-y-8">
-        <div className="border-b border-white/10 pb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="text-xs font-mono uppercase tracking-widest text-[#9ee04a]">
-              Cryptographic Entry Wallet
+            <p className="text-xs font-mono uppercase tracking-wider text-[#9ee04a]">
+              Cryptographic Pass Wallet
             </p>
-            <h1 className="text-3xl font-black tracking-tight mt-1">My Tickets</h1>
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight mt-1">My Tickets</h1>
           </div>
-
           <Link
             href="/events"
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#9ee04a] text-black text-xs font-mono font-extrabold uppercase"
+            className="rounded-xl bg-[#9ee04a] hover:bg-[#b2ee62] px-4 py-2.5 text-xs font-mono font-extrabold uppercase text-black"
           >
-            <Ticket className="h-4 w-4" />
-            <span>Browse More Events</span>
+            Explore Events
           </Link>
         </div>
 
-        {!user && !authLoading ? (
-          <div className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-10 text-center space-y-4">
-            <p className="text-base font-bold">Sign in to access your QR ticket passes</p>
-            <Link
-              href="/login"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#9ee04a] text-black text-xs font-mono font-extrabold uppercase"
-            >
-              Sign In / Verify Email
-            </Link>
+        {bannerErr && (
+          <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs font-mono text-rose-300 flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{bannerErr}</span>
           </div>
-        ) : loading ? (
-          <div className="py-16 flex items-center justify-center gap-2 font-mono text-xs text-white/60">
+        )}
+        {bannerMsg && (
+          <div className="rounded-xl border border-[#9ee04a]/40 bg-[#9ee04a]/10 p-3.5 text-xs font-mono text-[#9ee04a] flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{bannerMsg}</span>
+          </div>
+        )}
+
+        {loading ? (
+          <div className="py-16 flex items-center justify-center gap-2 text-xs font-mono text-white/60">
             <Loader2 className="h-5 w-5 animate-spin text-[#9ee04a]" />
-            <span>Loading your QR passes...</span>
-          </div>
-        ) : tickets.length === 0 ? (
-          <div className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-10 text-center space-y-3">
-            <p className="text-lg font-bold">No tickets issued yet</p>
-            <p className="text-xs text-white/60">
-              Tickets you reserve or purchase will appear here with instant gate QR codes.
-            </p>
+            <span>Syncing your verified passes...</span>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {tickets.map((t) => (
-              <div
-                key={t.id}
-                className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 flex flex-col justify-between gap-5"
-              >
+          <>
+            {/* Active Tickets */}
+            <div className="space-y-4">
+              <h2 className="text-base font-extrabold">Issued QR Passes ({tickets.length})</h2>
+              {tickets.length === 0 ? (
+                <div className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-8 text-center space-y-3">
+                  <Ticket className="h-8 w-8 text-[#9ee04a] mx-auto" />
+                  <p className="text-sm font-bold">No tickets in your wallet yet</p>
+                  <p className="text-xs text-white/60">
+                    Passes purchased with your account email appear here automatically.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {tickets.map((t) => {
+                    const tierLabel = t.tierName || t.ticketTypeName || "Standard Pass";
+                    return (
+                      <div
+                        key={t.id}
+                        className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 flex flex-col justify-between gap-4"
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="rounded-full border border-[#9ee04a]/40 bg-[#9ee04a]/15 px-2.5 py-0.5 text-[10px] font-mono font-bold uppercase text-[#9ee04a]">
+                              {t.status}
+                            </span>
+                            <span className="text-[11px] font-mono text-white/50">
+                              {t.code || t.id.slice(-8).toUpperCase()}
+                            </span>
+                          </div>
+
+                          <h3 className="text-lg font-extrabold">
+                            {t.eventTitle || "Slotty Verified Event"}
+                          </h3>
+                          <p className="text-xs font-mono text-[#9ee04a]">{tierLabel}</p>
+                          {t.venueName && (
+                            <p className="text-xs text-white/60">{t.venueName}</p>
+                          )}
+
+                          {t.qrPayload && (
+                            <div className="mt-2 rounded-xl border border-dashed border-white/20 bg-[#151515] p-3 flex items-center gap-2.5">
+                              <QrCode className="h-5 w-5 text-[#9ee04a] shrink-0" />
+                              <code className="text-[11px] font-mono text-white/80 break-all">
+                                {t.qrPayload}
+                              </code>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap gap-2 border-t border-white/10 pt-3">
+                          <button
+                            type="button"
+                            disabled={busyId === `${t.id}-pdf`}
+                            onClick={() =>
+                              handleDownload(t.id, "pdf", t.code || t.id.slice(-6))
+                            }
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#9ee04a] hover:bg-[#b2ee62] px-3 py-2 text-xs font-mono font-extrabold uppercase text-black"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            <span>PDF Pass</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={busyId === `${t.id}-ics`}
+                            onClick={() =>
+                              handleDownload(t.id, "ics", t.code || t.id.slice(-6))
+                            }
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 hover:border-[#9ee04a] px-3 py-2 text-xs font-mono font-bold uppercase text-white"
+                          >
+                            <CalendarPlus className="h-3.5 w-3.5 text-[#9ee04a]" />
+                            <span>Calendar</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Order History & Refunds */}
+            <div className="space-y-4">
+              <h2 className="text-base font-extrabold">Order History ({orders.length})</h2>
+              {orders.length === 0 ? (
+                <p className="text-xs font-mono text-white/50">No orders recorded yet.</p>
+              ) : (
                 <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-mono font-bold text-[#9ee04a]">#{t.id}</span>
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase ${
-                        t.status === "VALID"
-                          ? "bg-[#9ee04a]/20 text-[#9ee04a]"
-                          : "bg-white/10 text-white/60"
-                      }`}
-                    >
-                      {t.status}
-                    </span>
-                  </div>
+                  {orders.map((ord) => {
+                    const upper = (ord.status || "").toUpperCase();
+                    const isPending = upper === "PENDING";
+                    const isPaid = upper === "PAID" || upper === "CONFIRMED";
 
-                  <h2 className="text-lg font-extrabold text-white">{t.event.title}</h2>
+                    return (
+                      <div
+                        key={ord.reference}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#0f0f0f] px-5 py-4"
+                      >
+                        <div className="space-y-0.5">
+                          <p className="text-sm font-bold">
+                            {ord.eventTitle || ord.reference}
+                          </p>
+                          <p className="text-xs font-mono text-white/55">
+                            Ref: <span className="text-white">{ord.reference}</span> •{" "}
+                            {formatNairaFromMinor(ord.totalMinor || 0)}
+                          </p>
+                        </div>
 
-                  <div className="text-xs text-white/70 space-y-1">
-                    <p className="font-mono text-white">
-                      {t.ticketTypeName} • {formatNairaFromMinor(t.unitPriceMinor)}
-                    </p>
-                    <p className="flex items-center gap-1.5">
-                      <Calendar className="h-3.5 w-3.5 text-[#9ee04a]" />
-                      <span>
-                        {new Date(t.event.startAt).toLocaleString("en-NG", {
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                        })}
-                      </span>
-                    </p>
-                    <p className="flex items-center gap-1.5">
-                      <MapPin className="h-3.5 w-3.5 text-[#9ee04a]" />
-                      <span>
-                        {t.event.isVirtual
-                          ? "Virtual Event"
-                          : [t.event.venueName, t.event.city].filter(Boolean).join(", ")}
-                      </span>
-                    </p>
-                  </div>
+                        <div className="flex items-center gap-2.5">
+                          <span className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-mono font-bold uppercase text-[#9ee04a]">
+                            {ord.status}
+                          </span>
+
+                          {isPending && (
+                            <button
+                              type="button"
+                              disabled={busyId === `pay-${ord.reference}`}
+                              onClick={() => handleResumeOrderPayment(ord.reference)}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-[#9ee04a] px-3 py-1.5 text-xs font-mono font-extrabold uppercase text-black"
+                            >
+                              <CreditCard className="h-3.5 w-3.5" />
+                              <span>Pay Now</span>
+                            </button>
+                          )}
+
+                          {isPaid && (
+                            <button
+                              type="button"
+                              onClick={() => setRefundRef(ord.reference)}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 hover:border-rose-400 px-3 py-1.5 text-xs font-mono font-bold uppercase text-white/80 hover:text-rose-300"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              <span>Request Refund</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
+              )}
+            </div>
+          </>
+        )}
 
-                <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-white/10">
-                  <button
-                    type="button"
-                    disabled={loadingQr}
-                    onClick={() => handleOpenQr(t.id)}
-                    className="flex-1 py-2.5 px-3 rounded-xl bg-[#9ee04a] hover:bg-[#b2ee62] text-black text-xs font-mono font-extrabold uppercase flex items-center justify-center gap-1.5"
-                  >
-                    <QrCode className="h-4 w-4" />
-                    <span>Show Gate QR</span>
-                  </button>
+        {/* Refund Modal */}
+        {refundRef && (
+          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+            <form
+              onSubmit={handleSubmitRefund}
+              className="w-full max-w-md rounded-2xl border border-white/20 bg-[#111111] p-6 space-y-4"
+            >
+              <h3 className="text-lg font-extrabold">Request Order Refund</h3>
+              <p className="text-xs font-mono text-white/65">
+                Order Reference: <strong className="text-[#9ee04a]">{refundRef}</strong>
+              </p>
 
-                  <button
-                    type="button"
-                    onClick={() => handleAuthenticatedDownload(t.id, "pdf")}
-                    title="Download PDF Ticket"
-                    className="p-2.5 rounded-xl border border-white/15 bg-white/5 hover:border-[#9ee04a] text-white"
-                  >
-                    <Download className="h-4 w-4" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleAuthenticatedDownload(t.id, "calendar.ics")}
-                    title="Add to Calendar"
-                    className="p-2.5 rounded-xl border border-white/15 bg-white/5 hover:border-[#9ee04a] text-white"
-                  >
-                    <CalendarPlus className="h-4 w-4" />
-                  </button>
-                </div>
+              <div>
+                <label className="block text-xs font-mono text-white/75 mb-1">
+                  Reason for Refund *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={refundReason}
+                  onChange={(e) => setRefundReason(e.target.value)}
+                  placeholder="Explain why you are requesting a refund..."
+                  className="w-full rounded-xl border border-white/15 bg-[#181818] p-3 text-sm text-white focus:border-[#9ee04a] focus:outline-none"
+                />
               </div>
-            ))}
+
+              <div className="flex justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRefundRef(null);
+                    setRefundReason("");
+                  }}
+                  className="rounded-xl border border-white/15 px-4 py-2 text-xs font-mono uppercase text-white/70"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingRefund}
+                  className="rounded-xl bg-[#9ee04a] px-4 py-2 text-xs font-mono font-extrabold uppercase text-black"
+                >
+                  {submittingRefund ? "Submitting..." : "Submit Refund Request"}
+                </button>
+              </div>
+            </form>
           </div>
         )}
       </div>
-
-      {/* Signed QR Pass Modal */}
-      {activeTicket && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="bg-[#0f0f0f] border border-[#9ee04a]/50 text-white rounded-2xl max-w-sm w-full p-6 space-y-5 relative">
-            <button
-              type="button"
-              aria-label="Close QR pass"
-              onClick={() => setActiveTicket(null)}
-              className="absolute right-4 top-4 p-1.5 rounded-lg text-white/60 hover:bg-white/10"
-            >
-              <X className="h-5 w-5" />
-            </button>
-
-            <div className="space-y-1">
-              <p className="text-[11px] font-mono uppercase text-[#9ee04a]">
-                {activeTicket.ticketTypeName}
-              </p>
-              <h2 className="text-lg font-extrabold">{activeTicket.event.title}</h2>
-              <p className="text-xs font-mono text-white/60">Holder: {activeTicket.holderName}</p>
-            </div>
-
-            <div className="bg-white p-4 rounded-2xl flex items-center justify-center">
-              <img
-                src={activeTicket.qrImageDataUrl}
-                alt={`QR code for ${activeTicket.id}`}
-                className="w-56 h-56 object-contain"
-              />
-            </div>
-
-            <div className="p-3 rounded-xl bg-black/60 border border-white/10 text-center space-y-1">
-              <p className="text-[10px] font-mono uppercase text-white/50">Signed QR Payload</p>
-              <p className="text-xs font-mono text-[#9ee04a] break-all select-all">
-                {activeTicket.qrPayload}
-              </p>
-            </div>
-
-            <div className="flex items-center justify-center gap-2 text-[11px] font-mono text-white/50">
-              <ShieldCheck className="h-4 w-4 text-[#9ee04a]" />
-              <span>Single-Entry Anti-Passback Token</span>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -1,6 +1,14 @@
-const API_BASE = (
-  process.env.NEXT_PUBLIC_API_URL || "https://slotty-web.onrender.com"
-).replace(/\/$/, "");
+function getApiBaseUrl(): string {
+  const explicit = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
+  if (explicit) return explicit;
+
+  if (typeof window === "undefined") {
+    return (process.env.BACKEND_URL || "http://localhost:3001").replace(/\/$/, "");
+  }
+
+  // Same-origin in browser -> routed via vercel.json "/api/(.*)" rewrite to "backend"
+  return "";
+}
 
 function getStoredAccessToken(): string | null {
   if (typeof window === "undefined") return null;
@@ -17,7 +25,8 @@ export async function downloadProtectedFile(
   fallbackFilename: string
 ): Promise<void> {
   const token = getStoredAccessToken();
-  const url = path.startsWith("http") ? path : `${API_BASE}${path}`;
+  const base = getApiBaseUrl();
+  const url = path.startsWith("http") ? path : `${base}${path}`;
 
   const res = await fetch(url, {
     method: "GET",

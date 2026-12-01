@@ -1,7 +1,18 @@
 import { ApiEnvelope, PaginationMetaDto } from "@/types/api";
 
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "https://slotty-web.onrender.com";
+function getApiBaseUrl(): string {
+  const explicit = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
+  if (explicit) return explicit;
+
+  if (typeof window === "undefined") {
+    return (process.env.BACKEND_URL || "http://localhost:3001").replace(/\/$/, "");
+  }
+
+  // Same-origin in browser -> routed via vercel.json "/api/(.*)" rewrite to "backend"
+  return "";
+}
+
+export const API_BASE_URL = getApiBaseUrl();
 
 const ACCESS_TOKEN_KEY = "slotty_access_token_v1";
 const REFRESH_TOKEN_KEY = "slotty_refresh_token_v1";

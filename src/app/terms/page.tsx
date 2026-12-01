@@ -1,236 +1,634 @@
-export default function TermsOfUsePage() {
+import type { Metadata } from "next";
+import { LegalLayout, type Section } from "@/components/legal/LegalLayout";
+
+export const metadata: Metadata = {
+  title: "Terms of Service | Slotty",
+  description:
+    "The terms for buying tickets and hosting events on Slotty, including fees, refunds, ticket limits and complaints.",
+};
+
+// Fill these in before launch.
+const EFFECTIVE = "[DD Month YYYY]";
+const UPDATED = "[20 November 2026]";
+
+const keyPoints = [
+  {
+    topic: "Our role",
+    text: "Slotty provides the platform. The Host runs the event and sells you the ticket.",
+  },
+  {
+    topic: "Price",
+    text: "Before you pay, you see the full total, including our Service Fee and any taxes. That is all you pay.",
+  },
+  {
+    topic: "Our fees",
+    text: "We may change our fees at any time, with or without notice. A change never affects a ticket you already bought.",
+  },
+  {
+    topic: "Ticket limits",
+    text: "Every event has a fixed number of tickets. We never sell more than that.",
+  },
+  {
+    topic: "Refunds",
+    text: "If an event is cancelled, you get back everything you paid. In other cases, the Host’s refund policy, shown before you buy, applies. See our <<Refund Policy|/refund-policy>>.",
+  },
+  { topic: "Entry", text: "Each QR code works once. Do not share it." },
+  {
+    topic: "Your rights",
+    text: "Nothing in these terms takes away your rights under Nigerian consumer law.",
+  },
+  {
+    topic: "Complaints",
+    text: "We reply within 48 hours and aim to solve the problem within 15 business days. You can also go to the FCCPC or a court.",
+  },
+];
+
+const sections: Section[] = [
+  {
+    n: "1",
+    id: "who-we-are",
+    title: "Who we are and what these terms cover",
+    blocks: [
+      {
+        k: "c",
+        items: [
+          [
+            "1.1",
+            "Slotty is run by Slotty Africa Limited (RC [RC NUMBER]), a company registered in Nigeria. Our address is [REGISTERED OFFICE ADDRESS]. In these terms, “Slotty”, “we” and “us” mean Slotty Africa Limited.",
+          ],
+          ["1.2", "You can reach us at [SUPPORT EMAIL], [PHONE], or through our <<contact page|/contact>>."],
+          [
+            "1.3",
+            "These terms apply when you visit or use our website and apps (the “Platform”) to find events, buy or claim tickets, host events or scan tickets.",
+          ],
+          [
+            "1.4",
+            "Our <<Privacy Policy|/privacy>>, <<Refund Policy|/refund-policy>>, <<Ticket Transfer Rules|/transfer-rules>> and Cookie Policy are part of these terms.",
+          ],
+          [
+            "1.5",
+            "In these terms, a “Host” is a person or business that lists an event. An “Attendee” is a person who buys or claims a ticket. A “Ticket” is a right to enter an event. An “Event” is anything a Host lists on Slotty.",
+          ],
+        ],
+      },
+    ],
+  },
+  {
+    n: "2",
+    id: "agreeing",
+    title: "Agreeing to these terms",
+    blocks: [
+      {
+        k: "c",
+        items: [
+          [
+            "2.1",
+            "You must be at least 18 and able to enter a binding contract to use Slotty. A parent or guardian must buy tickets for a child.",
+          ],
+          [
+            "2.2",
+            "You agree to these terms by a clear action: ticking an unticked box or clicking a button such as “Create account” or “Pay”. We show you the terms before you do this.",
+          ],
+          [
+            "2.3",
+            "Before you pay, we also show a short notice of the most important terms: the total price, our fee, the refund policy and any limits on your rights. You agree to those separately.",
+          ],
+          ["2.4", "If you use Slotty for a business or organisation, you confirm that you can bind it to these terms."],
+        ],
+      },
+    ],
+  },
+  {
+    n: "3",
+    id: "account",
+    title: "Your account",
+    blocks: [
+      {
+        k: "c",
+        items: [
+          ["3.1", "You log in with the details or one-time codes we give you, sent to your email or phone."],
+          ["3.2", "Give us true and current information. One person should have one account."],
+          [
+            "3.3",
+            "If you buy as a guest, we create an account linked to your email or phone, so your tickets are in one place.",
+          ],
+          [
+            "3.4",
+            "Keep your login details and codes private. Tell us at once if someone else may be using your account. You are responsible for what happens on your account, unless we caused it.",
+          ],
+        ],
+      },
+    ],
+  },
+  {
+    n: "4",
+    id: "how-slotty-works",
+    title: "How Slotty works",
+    blocks: [
+      {
+        k: "c",
+        items: [
+          ["4.1", "Slotty is a platform. It connects Hosts with Attendees."],
+          [
+            "4.2",
+            "When you buy a ticket, your contract to attend the event is with the Host. We collect payment for the Host and issue your ticket. We are not the organiser of an event unless the event page says so.",
+          ],
+          ["4.3", "Every event page shows the Host’s name and contact details."],
+          [
+            "4.4",
+            "We check Hosts through our “Vibe Check” process. A Vibe Check does not guarantee that an event will be safe, on time or as described.",
+          ],
+          [
+            "4.5",
+            "If a Host cancels, disappears or an event is not as described, we will help you get a refund. See sections 10 and 18.",
+          ],
+          ["4.6", "Slotty is not a bank. Payments are processed by our licensed payment partner."],
+        ],
+      },
+    ],
+  },
+  {
+    n: "5",
+    id: "buying",
+    title: "Buying and claiming tickets",
+    blocks: [
+      {
+        k: "c",
+        items: [
+          [
+            "5.1",
+            "**Price.** Before you pay, we show the total in naira. It lists the ticket price, our Service Fee and any taxes, and then the total. You pay only that total.",
+          ],
+          [
+            "5.2",
+            "**Holding your tickets.** We hold your tickets for [10] minutes while you check out. If you do not pay in time, they go back on sale.",
+          ],
+          [
+            "5.3",
+            "**Fixed ticket limits.** Each ticket type has a fixed capacity set by the Host. When it is reached, sales stop and we do not sell more. Only we can raise a limit, and only after the Host asks us in writing and we approve it.",
+          ],
+          ["5.4", "**Order limits.** You can buy up to [6] tickets of each type per order."],
+          [
+            "5.5",
+            "**Payment.** You pay by card or bank transfer through our payment partner. You agree to its terms when you pay. We do not store your card number.",
+          ],
+          [
+            "5.6",
+            "**Your record.** After payment, we send you your ticket with a QR code, which you can also download as a PDF or calendar file. We also send a record of the transaction. It shows the Host, the event, the price, our fee, taxes, the date and the total. We keep these records for at least five years.",
+          ],
+          ["5.7", "**Free events.** Free tickets cost ₦0 and carry no Slotty fee."],
+          [
+            "5.8",
+            "**Payment problems.** If you are charged but get no ticket, tell us. We will fix it or refund you within 7 business days.",
+          ],
+          [
+            "5.9",
+            "**Price errors.** If a price is wrong, we will tell you before you pay. We will not charge you more than the total you saw and agreed to.",
+          ],
+        ],
+      },
+    ],
+  },
+  {
+    n: "6",
+    id: "using-your-ticket",
+    title: "Using your ticket",
+    blocks: [
+      {
+        k: "c",
+        items: [
+          [
+            "6.1",
+            "Each QR code works once. After it is scanned, it cannot be used again. Do not post or share it.",
+          ],
+          [
+            "6.2",
+            "Follow the Host’s entry rules, the venue rules and lawful instructions from security. A Host may refuse entry if you break the rules.",
+          ],
+          [
+            "6.3",
+            "If a Host allows it, you can pass a ticket to a friend using the transfer feature. See our <<Ticket Transfer Rules|/transfer-rules>>.",
+          ],
+          [
+            "6.4",
+            "You must not resell tickets for profit, in bulk or on other websites. If you do, we may cancel those tickets and refund the original buyer.",
+          ],
+          ["6.5", "If you lose your ticket, log in and open <<My Tickets|/tickets>>."],
+          ["6.6", "Some events have age limits or ask for ID. The event page will say so."],
+        ],
+      },
+    ],
+  },
+  {
+    n: "7",
+    id: "fees",
+    title: "Our fees",
+    blocks: [
+      {
+        k: "c",
+        items: [
+          ["7.1", "**Free tickets** carry no Slotty fee."],
+          [
+            "7.2",
+            "**Service Fee.** On paid tickets, the buyer pays a Slotty Service Fee on top of the ticket price. At the date of these terms, it is 2.5% of the ticket subtotal plus ₦100 per order. It is shown as “Service Fee” at checkout. It covers payment processing and the running of the Platform.",
+          ],
+        ],
+      },
+      {
+        k: "table",
+        head: ["Example at today’s fee", "Amount"],
+        rows: [
+          ["Ticket price (set by the Host)", "₦5,000"],
+          ["Service Fee (2.5% = ₦125, plus ₦100)", "₦225"],
+          ["Total the buyer pays", "₦5,225"],
+          ["Amount the Host receives", "₦5,000"],
+        ],
+      },
+      {
+        k: "c",
+        items: [
+          [
+            "7.3",
+            "**Hosts.** At the date of these terms, Hosts receive 100% of the ticket price they set. We do not take a commission from it.",
+          ],
+          [
+            "7.4",
+            "We do not add any other charge at checkout. If we ever add one, we show it separately before you pay.",
+          ],
+        ],
+      },
+      {
+        k: "callout",
+        n: "7.5 Our right to change fees",
+        t: "Slotty may increase, reduce or restructure its fees at any time, with or without notice to users. This includes changing the Service Fee and introducing a commission on Host ticket sales.",
+      },
+      { k: "c", items: [["7.6", "**How fee changes work.**"]] },
+      {
+        k: "ul",
+        items: [
+          "A fee change applies only to purchases made after the change takes effect.",
+          "It never changes the price of a ticket you have already bought or an order you have already paid for.",
+          "Before you pay, you always see the total with every fee included. We never charge a fee that was not shown to you at checkout.",
+          "If the total changes while you are checking out, we show you the new total, and you must agree to it before you pay.",
+        ],
+      },
+      {
+        k: "c",
+        items: [
+          [
+            "7.7",
+            "**Fees for Hosts.** A fee change can also apply to tickets sold after the change for an event that is already published. If we introduce or raise a charge on Hosts, we show it in your dashboard before it is taken from a payout. If you do not accept the change, you can stop selling tickets for that event, or cancel it and refund buyers under section 10.",
+          ],
+          [
+            "7.8",
+            "**Taxes.** VAT or other taxes may apply to our fees. We show them separately at checkout. Hosts are responsible for the taxes on their own ticket income.",
+          ],
+        ],
+      },
+    ],
+  },
+  {
+    n: "8",
+    id: "hosts",
+    title: "Rules for Hosts",
+    blocks: [
+      {
+        k: "c",
+        items: [
+          [
+            "8.1",
+            "**Verification.** To host, you must complete our Vibe Check. You must give true ID and business details, verify your phone number, and link a bank account whose name matches your verified legal name. We may refuse or remove any Host.",
+          ],
+          [
+            "8.2",
+            "**Accurate listings.** Your listing must be accurate and complete. It must state the name, date, time, venue, prices, ticket limits, age rules and refund policy. You must own or have permission to use your images and text.",
+          ],
+          [
+            "8.3",
+            "**Ticket limits.** You set each ticket limit before sales start. You cannot lower it below the number already sold. To raise it, send a capacity request through your dashboard. We may approve it, approve a different number or refuse it. We record every change in our audit log.",
+          ],
+          [
+            "8.4",
+            "**Permits and the law.** You must get every permit, licence and approval your event needs and pay all taxes and levies. This can include venue, police, fire, safety, local government and signage approvals. You must run the event safely and follow the law. We do not check every permit for you.",
+          ],
+          [
+            "8.5",
+            "**Honouring tickets.** You must let valid ticket holders in and run the event as listed. Tell us at once if you cancel or change the event.",
+          ],
+          [
+            "8.6",
+            "**Attendee data.** You receive attendee data only for your own event. Use it only for that event and follow the Nigeria Data Protection Act 2023.",
+          ],
+          ["8.7", "**Your team.** You are responsible for your gate staff and anyone else you appoint."],
+          [
+            "8.8",
+            "**Payouts.** We pay you through our licensed payment partner into your verified bank account. The timing is shown in your dashboard. We may delay, hold or reverse a payout where we have a good reason, such as refunds owed, chargebacks, suspected fraud, a court or regulator order, or an unresolved complaint. We will tell you why where we lawfully can.",
+          ],
+          [
+            "8.9",
+            "**Public profile.** Information you add to your Host profile, such as your organisation name, bio and social links, is shown publicly.",
+          ],
+        ],
+      },
+    ],
+  },
+  {
+    n: "9",
+    id: "conduct",
+    title: "Rules for everyone",
+    blocks: [
+      { k: "p", t: "You must not:" },
+      {
+        k: "ul",
+        items: [
+          "break any law or help anyone else to;",
+          "list a fake event or sell tickets you cannot honour;",
+          "use false identity or payment details;",
+          "use bots, scripts or tricks to get tickets, avoid ticket limits or copy or alter a QR code;",
+          "harass, threaten or discriminate against anyone;",
+          "upload anything unlawful, defamatory or that infringes someone else’s rights;",
+          "use Slotty to launder money or finance crime;",
+          "scrape our site, attack our systems or look for ways around our security; or",
+          "stop others from using Slotty.",
+        ],
+      },
+    ],
+  },
+  {
+    n: "10",
+    id: "refunds",
+    title: "Refunds, cancellations and changes",
+    blocks: [
+      {
+        k: "c",
+        items: [
+          [
+            "10.1",
+            "**Host’s refund policy.** Every event page shows the Host’s refund policy before you buy. It applies to your purchase, but it cannot take away your legal rights. See also our <<Refund Policy|/refund-policy>>.",
+          ],
+          [
+            "10.2",
+            "**Event cancelled.** If an event is cancelled, you get back everything you paid for that ticket, including our Service Fee. We refund you within 7 business days of the cancellation being confirmed, to the way you paid. We start the refund for you where we can.",
+          ],
+          [
+            "10.3",
+            "**Event changed.** If a Host postpones an event or makes a major change, such as a new date, a new venue or a different main act, you can ask for a refund within [14] days of the announcement if you cannot attend.",
+          ],
+          [
+            "10.4",
+            "**Not as described.** If an event is not as described or you are refused entry without good reason, contact us. We will look into it with the Host and refund you where you are entitled to one.",
+          ],
+          [
+            "10.5",
+            "**How we refund.** We refund to your original payment method. We will not make you take vouchers or credit instead of a refund you are entitled to.",
+          ],
+          [
+            "10.6",
+            "**Chargebacks.** Please contact us before you ask your bank for a chargeback. We may pause your account while one is open.",
+          ],
+          [
+            "10.7",
+            "**Recovering from Hosts.** If we refund you because of a Host’s act or failure, we may take that amount from the Host’s payouts.",
+          ],
+        ],
+      },
+    ],
+  },
+  {
+    n: "11",
+    id: "content-and-ip",
+    title: "Content and intellectual property",
+    blocks: [
+      {
+        k: "c",
+        items: [
+          [
+            "11.1",
+            "Slotty, its logo, design and software belong to us or our licensors. You may use the Platform only as these terms allow.",
+          ],
+          [
+            "11.2",
+            "Hosts keep ownership of their content. Hosts give us a non-exclusive licence to show and promote their events on Slotty and in our marketing, for as long as the event is listed.",
+          ],
+          [
+            "11.3",
+            "If you think content on Slotty infringes your rights, email [SUPPORT EMAIL] with the details. We will review it and act where appropriate.",
+          ],
+        ],
+      },
+    ],
+  },
+  {
+    n: "12",
+    id: "messages",
+    title: "Messages and marketing",
+    blocks: [
+      {
+        k: "c",
+        items: [
+          [
+            "12.1",
+            "We send messages we need to send, such as your ticket, reminders, event changes and refund updates.",
+          ],
+          ["12.2", "We send offers and presale alerts only if you opt in. You can opt out at any time."],
+        ],
+      },
+    ],
+  },
+  {
+    n: "13",
+    id: "privacy",
+    title: "Privacy",
+    blocks: [{ k: "p", t: "Our <<Privacy Policy|/privacy>> explains how we use your personal data." }],
+  },
+  {
+    n: "14",
+    id: "suspending",
+    title: "Suspending or closing accounts",
+    blocks: [
+      {
+        k: "c",
+        items: [
+          ["14.1", "You can close your account at any time. Tickets you already bought stay valid."],
+          [
+            "14.2",
+            "We may suspend or close an account, or remove an event, if you break these terms, we suspect fraud, the law requires it, or there is a risk to safety or security.",
+          ],
+          [
+            "14.3",
+            "Where it is lawful and practical, we will tell you why and let you reply before we act. In urgent cases we may act first and explain afterwards.",
+          ],
+          [
+            "14.4",
+            "To challenge a decision, email [SUPPORT EMAIL]. We will review it within 15 business days.",
+          ],
+        ],
+      },
+    ],
+  },
+  {
+    n: "15",
+    id: "platform-changes",
+    title: "Changes to the Platform",
+    blocks: [
+      {
+        k: "c",
+        items: [
+          [
+            "15.1",
+            "We may update, improve or remove features. We aim to keep Slotty running but cannot promise it will always be available or error-free.",
+          ],
+          ["15.2", "We may carry out maintenance. We will try to give notice and to do it at quiet times."],
+        ],
+      },
+    ],
+  },
+  {
+    n: "16",
+    id: "responsibility",
+    title: "Our responsibility to you",
+    blocks: [
+      {
+        k: "c",
+        items: [
+          ["16.1", "We will provide the Platform with reasonable care and skill."],
+          [
+            "16.2",
+            "Nothing in these terms limits or excludes our liability for death or personal injury caused by our negligence, for fraud, or for anything the law does not allow us to limit. Nothing takes away your rights under the Federal Competition and Consumer Protection Act 2018.",
+          ],
+          [
+            "16.3",
+            "We are not responsible for how a Host runs an event, including its safety, quality, venue or cancellation. Where the law makes us answerable, or where we hold your money for an event, we will help you as set out in sections 4.5 and 10.",
+          ],
+          [
+            "16.4",
+            "As far as the law allows, we are not liable for indirect losses, such as lost profit or lost opportunity. For other losses, our total liability for a claim linked to one transaction is limited to the amount you paid for that transaction. For Hosts, it is limited to the fees you paid us in the 12 months before the claim.",
+          ],
+          [
+            "16.5",
+            "We are not liable for a delay or failure caused by something outside our reasonable control, such as a power cut, a network or payment-partner outage or a government order. Where you paid and did not get a ticket, we will still fix it or refund you.",
+          ],
+        ],
+      },
+    ],
+  },
+  {
+    n: "17",
+    id: "host-indemnity",
+    title: "Hosts’ promise to cover claims",
+    blocks: [
+      {
+        k: "p",
+        t: "A Host must cover Slotty for losses, claims and costs from third parties that arise from the Host’s event, content or breach of these terms or the law. This does not apply to the extent that we caused the loss ourselves.",
+      },
+    ],
+  },
+  {
+    n: "18",
+    id: "complaints",
+    title: "Complaints and disputes",
+    blocks: [
+      {
+        k: "c",
+        items: [
+          [
+            "18.1",
+            "**Complaints.** Email [SUPPORT EMAIL], call [PHONE] or use our <<contact page|/contact>>.",
+          ],
+          [
+            "18.2",
+            "We acknowledge a complaint within 48 hours. We aim to give you an answer or a fix within 15 business days. If we need longer, we will tell you why before the 15 days end and give a new date, no more than 15 business days later.",
+          ],
+          [
+            "18.3",
+            "**Going further.** If we do not solve the problem, you can complain to the Federal Competition and Consumer Protection Commission (fccpc.gov.ng) or go to a court. Nothing in these terms stops you from doing that.",
+          ],
+          ["18.4", "**Law.** These terms are governed by the laws of the Federal Republic of Nigeria."],
+          [
+            "18.5",
+            "**Courts.** Disputes go to the courts of Nigeria that have jurisdiction. For disputes with Hosts, we will first try to settle it by talking and then by mediation for 30 days. If that fails, either of us can go to the courts of Lagos State.",
+          ],
+        ],
+      },
+    ],
+  },
+  {
+    n: "19",
+    id: "changes",
+    title: "Changes to these terms",
+    blocks: [
+      {
+        k: "c",
+        items: [
+          [
+            "19.1",
+            "We may update these terms. We will change the “Updated” date and post the new version.",
+          ],
+          [
+            "19.2",
+            "If a change affects your money, rights or duties, we will tell you at least [14] days before it applies, by email or in the app. We will ask you to agree again by clicking to accept before you continue. Silence or carrying on using Slotty does not count as agreement to a change like that.",
+          ],
+          ["19.3", "We may make urgent changes at once where the law or security requires it."],
+          [
+            "19.4",
+            "Changes to terms never affect tickets you have already bought or orders you have already paid for. Fee changes work as set out in section 7.",
+          ],
+        ],
+      },
+    ],
+  },
+  {
+    n: "20",
+    id: "general",
+    title: "General",
+    blocks: [
+      {
+        k: "c",
+        items: [
+          [
+            "20.1",
+            "**Whole agreement.** These terms and the policies they mention are the whole agreement between you and us about Slotty.",
+          ],
+          [
+            "20.2",
+            "**If a part is invalid.** If a court finds part of these terms unenforceable, the rest still applies.",
+          ],
+          ["20.3", "**No waiver.** If we do not enforce a right straight away, we can still enforce it later."],
+          [
+            "20.4",
+            "**Transfer.** We may transfer our rights and duties to a successor, as long as your rights are not made worse. You may not transfer yours without our written consent, except for passing a ticket on as section 6.3 allows.",
+          ],
+          [
+            "20.5",
+            "**Electronic records.** You agree that electronic records, messages and signatures are valid for these terms.",
+          ],
+          [
+            "20.6",
+            "**Notices.** We may give notice by email, in the app or on the Platform. You can give notice to [SUPPORT EMAIL].",
+          ],
+          ["20.7", "**Language.** These terms are in English."],
+        ],
+      },
+    ],
+  },
+];
+
+export default function TermsPage() {
   return (
-    <div className="min-h-screen bg-[#070707] text-white py-12 px-4">
-      <div className="max-w-4xl mx-auto space-y-8 text-sm text-white/80 leading-relaxed">
-        <div className="border-b border-white/10 pb-6 space-y-2">
-          <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-white">
-            Terms of Use 
-          </h1>
-          <p className="text-xs font-mono text-[#9ee04a]">Last Updated: 23 November, 2026</p>
-        </div>
-
-        <section className="space-y-3">
-          <h2 className="text-xl font-extrabold text-white">1. Introduction</h2>
-          <p>
-            1.1 Before signing up on the Slotty website, you should carefully read, understand, and
-            accept the Terms of Use (&ldquo;T&amp;C&rdquo;) herein as they will govern your use of
-            and access to our Services (as defined below). If you do not agree to all these terms,
-            you may not use or access the Services in any manner.
-          </p>
-          <p>
-            1.2 This T&amp;C represents an agreement between YOU and{" "}
-            <strong className="text-white">SLOTTY AFRICA LIMITED</strong> (hereinafter referred to
-            as &ldquo;Slotty,&rdquo; &ldquo;We,&rdquo; or &ldquo;Us,&rdquo; which expression shall,
-            where the context so admits, include its legal representatives and assigns).
-          </p>
-          <p>
-            1.3 This T&amp;C contains the terms governing your use of and access to the Slotty
-            website and all affiliated websites owned and operated by us (collectively, the
-            &ldquo;Platform&rdquo;) and our Services. &ldquo;You&rdquo; and &ldquo;your&rdquo; mean
-            the person who uses or accesses the Services.
-          </p>
-        </section>
-
-        <section className="space-y-3">
-          <h2 className="text-xl font-extrabold text-white">2. Who We Are</h2>
-          <p>
-            2.1 The Platform is a site operated by Slotty, which is the trading name of Slotty
-            Africa Limited, registered in the Federal Republic of Nigeria with its registered office
-            in Lagos, Nigeria. Our email address is{" "}
-            <span className="text-[#9ee04a]">support@slotty.africa</span>. We may revise the
-            Platform Terms of Use at any time by updating this document.
-          </p>
-          <p>
-            2.2 Definitions: &ldquo;Event Organiser&rdquo; means the venue operator(s) and/or
-            promoter(s) of a particular event; &ldquo;Services&rdquo; means all products and
-            services collectively offered by Slotty; &ldquo;T&amp;C&rdquo; means these Terms of
-            Use; &ldquo;User&rdquo; refers to any person that makes use of the Platform; and
-            &ldquo;User Profile&rdquo; refers to the User&apos;s profile created on the Platform.
-          </p>
-        </section>
-
-        <section className="space-y-3">
-          <h2 className="text-xl font-extrabold text-white">3. Purpose, Acceptance and Use</h2>
-          <p>
-            3.1.1 This T&amp;C constitutes a binding contract between you and Slotty and takes
-            effect on its date of publication.
-          </p>
-          <p>
-            3.1.2 The Platform is intended solely for individuals who are 18 years old or older. By
-            accessing or using the Platform, you represent and warrant that you are 18 years old or
-            older.
-          </p>
-          <p>
-            3.2.1 By registering, accessing, and/or using the Platform, you acknowledge that you
-            have read, understood, and agree to be legally bound by this T&amp;C and our Privacy
-            Policy.
-          </p>
-          <p>
-            3.3.1 Your use of the Platform is governed by the version of the T&amp;C in effect on
-            the date of access. Continued use after amendments constitutes acceptance.
-          </p>
-          <p>
-            3.3.2 Slotty offers the Platform electronically. Any query or complaint relating to the
-            Platform shall be addressed to Slotty through our designated customer service email
-            channel at <span className="text-[#9ee04a]">support@slotty.africa</span>.
-          </p>
-        </section>
-
-        <section className="space-y-3">
-          <h2 className="text-xl font-extrabold text-white">4. Access to Slotty Platform</h2>
-          <p>
-            4.1 We provide the Services electronically and allow registration for an account to
-            access the Platform for the purpose of selling and managing tickets for events. You may
-            register as an Event Organiser only if you are the event organizer or an authorized
-            ticket seller with express written permission. Any tickets sold through Slotty do not
-            create a contractual relationship between Slotty and the Event Attendee; it is the
-            responsibility of the Event Organiser to provide terms of sale, handle attendee queries
-            within 3 days, accept contractual liability to Event Attendees, and notify Event
-            Attendees immediately if an event is cancelled, postponed, or materially changed.
-          </p>
-          <p>
-            4.2 To create a User Profile, we require your preferred name (or registered business
-            name), email address, and verification credentials. You warrant that all registration
-            details are accurate and current.
-          </p>
-          <p>
-            4.3 You are solely responsible for maintaining the confidentiality of your User Profile,
-            password, and one-time verification codes, and must notify us immediately of any
-            unauthorized access.
-          </p>
-          <p>
-            4.4–4.7 We reserve the right to request further verification information, decline or
-            revoke access where permitted by law, and deliver Services solely electronically.
-          </p>
-        </section>
-
-        <section className="space-y-3">
-          <h2 className="text-xl font-extrabold text-white">5. Prohibited Uses</h2>
-          <p>
-            5.1 You agree not to: (5.1.1) damage or overburden Slotty&apos;s servers or networks;
-            (5.1.2) use the Platform for any illegal activity under Nigerian law, including money
-            laundering, terrorism financing, or fraud; (5.1.3) impersonate any person or entity or
-            submit fraudulent information; (5.1.4) post material without required licenses or
-            approvals; (5.1.5) engage in criminal or unlawful conduct; or (5.1.6) access another
-            user&apos;s profile without permission.
-          </p>
-          <p>
-            5.2 We may suspend or terminate access and pursue civil or criminal remedies for any
-            prohibited use.
-          </p>
-        </section>
-
-        <section className="space-y-3">
-          <h2 className="text-xl font-extrabold text-white">
-            6. Communication, 7. Transmission of Personal Information &amp; 8. Usage Monitoring
-          </h2>
-          <p>
-            6. You consent to receiving all notices, records, tickets, receipts, and updates
-            electronically.
-          </p>
-          <p>
-            7. You consent to the transmission of Personal Information to trusted third-party
-            payment and infrastructure providers in accordance with the Nigeria Data Protection Act
-            2023 and applicable regulations.
-          </p>
-          <p>
-            8. We reserve the right to monitor and archive Platform usage in accordance with the
-            laws of the Federal Republic of Nigeria to ensure security, fraud prevention, and T&amp;C
-            compliance.
-          </p>
-        </section>
-
-        <section className="space-y-3">
-          <h2 className="text-xl font-extrabold text-white">
-            9. Intellectual Property, 10. Connectivity &amp; 11. Indemnification
-          </h2>
-          <p>
-            9. All copyrights, trademarks, UI designs, QR verification protocols, and logos on the
-            Platform belong to Slotty Africa Limited and may not be copied or exploited commercially
-            without prior written licence.
-          </p>
-          <p>
-            10. You are responsible for your internet connectivity, telecommunications provider, and
-            device security when accessing the Platform.
-          </p>
-          <p>
-            11. You agree to indemnify and hold harmless Slotty Africa Limited, its directors,
-            officers, employees, and assigns from all claims, damages, losses, and expenses arising
-            out of your use or misuse of the Platform or breach of this T&amp;C.
-          </p>
-        </section>
-
-        <section className="space-y-3">
-          <h2 className="text-xl font-extrabold text-white">
-            12. Availability, 14. Termination &amp; 15. Representations and Warranties
-          </h2>
-          <p>
-            12. While we strive for continuous availability, scheduled maintenance or technical
-            interruptions may occur, and we reserve the right to modify Services as needed.
-          </p>
-          <p>
-            14. We may restrict, suspend, or terminate access for breach of this T&amp;C and will
-            cooperate with valid law enforcement orders. You may withdraw from the Platform at any
-            time.
-          </p>
-          <p>
-            15. You represent and warrant that you are at least 18 years old, your information is
-            accurate, your use complies with Nigerian law, and if acting for a company or
-            organisation, you hold full authority to bind that entity.
-          </p>
-        </section>
-
-        <section className="space-y-3">
-          <h2 className="text-xl font-extrabold text-white">
-            16. Limitation of Liability &amp; 17. Disclaimer of Warranties
-          </h2>
-          <p>
-            16. WE ARE NOT A PARTY TO ANY TRANSACTIONS OR DISPUTES BETWEEN EVENT ORGANISERS AND
-            EVENT ATTENDEES. UNDER NO CIRCUMSTANCES WILL SLOTTY AFRICA LIMITED BE LIABLE FOR ANY
-            DIRECT, INDIRECT, INCIDENTAL, CONSEQUENTIAL, SPECIAL, PUNITIVE, OR EXEMPLARY DAMAGES
-            ARISING OUT OF YOUR USE OF OR INABILITY TO USE THE PLATFORM OR ATTENDANCE AT ANY EVENT.
-          </p>
-          <p>
-            17. THE PLATFORM IS PROVIDED ON AN &ldquo;AS IS&rdquo; AND &ldquo;AS AVAILABLE&rdquo;
-            BASIS WITHOUT WARRANTIES OF ANY KIND, EXPRESS OR IMPLIED.
-          </p>
-        </section>
-
-        <section className="space-y-3">
-          <h2 className="text-xl font-extrabold text-white">
-            18–19. Third-Party Service Providers
-          </h2>
-          <p>
-            We utilise third-party service providers (including payment gateways such as Paystack
-            and NIBSS settlement rails) to facilitate Services. Slotty is not responsible for the
-            independent acts, omissions, or terms of third-party providers, and any dispute with a
-            third-party provider is governed by that provider&apos;s terms of use.
-          </p>
-        </section>
-
-        <section className="space-y-3">
-          <h2 className="text-xl font-extrabold text-white">
-            20. Governing Law &amp; Dispute Resolution and 21. Severability
-          </h2>
-          <p>
-            20.1 This T&amp;C shall be governed by and construed in accordance with the Laws of the
-            Federal Republic of Nigeria.
-          </p>
-          <p>
-            20.2 Any dispute that cannot be resolved by mutual consultation within 30 days shall be
-            referred to arbitration in Lagos State, Nigeria, in English Language, in accordance with
-            the Arbitration and Mediation Act, 2023 before a sole arbitrator (or failing agreement
-            within 14 days, appointed by the Chairman of the Chartered Institute of Arbitrators, UK
-            — Nigeria Branch). Notwithstanding the above, Slotty reserves the right to institute
-            legal proceedings in any Nigerian court of competent jurisdiction.
-          </p>
-          <p>
-            21. If any provision of this T&amp;C is deemed unenforceable, the remaining provisions
-            shall remain in full force and effect. Slotty may assign its rights and obligations
-            without consent.
-          </p>
-        </section>
-      </div>
-    </div>
+    <LegalLayout
+      title="Terms of Service"
+      intro="The rules for buying tickets and hosting events on Slotty, written in plain words. Please read them before you pay."
+      effective={EFFECTIVE}
+      updated={UPDATED}
+      keyPointsTitle="Key points in plain words"
+      keyPoints={keyPoints}
+      sections={sections}
+      other={[
+        { href: "/privacy", label: "Privacy Policy" },
+        { href: "/refund-policy", label: "Refund Policy" },
+        { href: "/transfer-rules", label: "Ticket Transfer Rules" },
+      ]}
+      draftNotice
+    />
   );
 }

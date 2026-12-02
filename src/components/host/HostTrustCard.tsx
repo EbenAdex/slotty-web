@@ -4,10 +4,10 @@ import Link from "next/link";
 import { BadgeCheck, ExternalLink, Globe } from "lucide-react";
 
 export interface HostSocials {
-  instagram?: string;
-  twitter?: string;
-  tiktok?: string;
-  website?: string;
+  instagram?: string | null;
+  twitter?: string | null;
+  tiktok?: string | null;
+  website?: string | null;
 }
 
 interface HostTrustCardProps {

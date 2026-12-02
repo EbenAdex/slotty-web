@@ -54,6 +54,10 @@ export default function HostEventBuilderPage() {
   const [displayName, setDisplayName] = useState("");
   const [organisationName, setOrganisationName] = useState("");
   const [bio, setBio] = useState("");
+  const [instagram, setInstagram] = useState("");
+  const [twitter, setTwitter] = useState("");
+  const [tiktok, setTiktok] = useState("");
+  const [website, setWebsite] = useState("");
   const [onboarding, setOnboarding] = useState(false);
 
   // Event builder state
@@ -94,6 +98,22 @@ export default function HostEventBuilderPage() {
     if (user) {
       if (!displayName && user.fullName) setDisplayName(user.fullName);
       if (!organisationName && user.companyName) setOrganisationName(user.companyName);
+      const userSocials = (
+        user as {
+          socials?: {
+            instagram?: string | null;
+            twitter?: string | null;
+            tiktok?: string | null;
+            website?: string | null;
+          } | null;
+        }
+      ).socials;
+      if (userSocials) {
+        if (!instagram && userSocials.instagram) setInstagram(userSocials.instagram);
+        if (!twitter && userSocials.twitter) setTwitter(userSocials.twitter);
+        if (!tiktok && userSocials.tiktok) setTiktok(userSocials.tiktok);
+        if (!website && userSocials.website) setWebsite(userSocials.website);
+      }
       if (!user.emailVerified && user.email) {
         setContactKind("EMAIL");
         setContactValue(user.email);
@@ -102,7 +122,7 @@ export default function HostEventBuilderPage() {
         setContactValue(user.phone || "");
       }
     }
-  }, [user, displayName, organisationName]);
+  }, [user, displayName, organisationName, instagram, twitter, tiktok, website]);
 
   useEffect(() => {
     Promise.all([
@@ -170,12 +190,20 @@ export default function HostEventBuilderPage() {
     setSuccessMsg(null);
     setOnboarding(true);
     try {
+      const socialsPayload = {
+        ...(instagram.trim() ? { instagram: instagram.trim() } : {}),
+        ...(twitter.trim() ? { twitter: twitter.trim() } : {}),
+        ...(tiktok.trim() ? { tiktok: tiktok.trim() } : {}),
+        ...(website.trim() ? { website: website.trim() } : {}),
+      };
+
       await apiRequest<HostProfileResponseDto>("/api/v1/hosts/onboard", {
         method: "POST",
         body: {
           displayName: displayName.trim(),
           ...(organisationName.trim() ? { organisationName: organisationName.trim() } : {}),
           ...(bio.trim() ? { bio: bio.trim() } : {}),
+          ...(Object.keys(socialsPayload).length > 0 ? { socials: socialsPayload } : {}),
         },
       });
       await refreshUser();
@@ -524,6 +552,42 @@ export default function HostEventBuilderPage() {
                   placeholder="Tell attendees about your events and experiences..."
                   className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white focus:outline-none focus:border-[#9ee04a]"
                 />
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-xs font-mono font-bold text-white/80">
+                  Public Social Handles (Helps attendees verify your brand)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <input
+                    type="text"
+                    value={instagram}
+                    onChange={(e) => setInstagram(e.target.value)}
+                    placeholder="Instagram (@handle)"
+                    className="w-full px-3.5 py-2 rounded-xl border border-white/15 bg-[#161616] text-xs font-mono text-white focus:outline-none focus:border-[#9ee04a]"
+                  />
+                  <input
+                    type="text"
+                    value={twitter}
+                    onChange={(e) => setTwitter(e.target.value)}
+                    placeholder="X / Twitter (@handle)"
+                    className="w-full px-3.5 py-2 rounded-xl border border-white/15 bg-[#161616] text-xs font-mono text-white focus:outline-none focus:border-[#9ee04a]"
+                  />
+                  <input
+                    type="text"
+                    value={tiktok}
+                    onChange={(e) => setTiktok(e.target.value)}
+                    placeholder="TikTok (@handle)"
+                    className="w-full px-3.5 py-2 rounded-xl border border-white/15 bg-[#161616] text-xs font-mono text-white focus:outline-none focus:border-[#9ee04a]"
+                  />
+                  <input
+                    type="text"
+                    value={website}
+                    onChange={(e) => setWebsite(e.target.value)}
+                    placeholder="Website (https://...)"
+                    className="w-full px-3.5 py-2 rounded-xl border border-white/15 bg-[#161616] text-xs font-mono text-white focus:outline-none focus:border-[#9ee04a]"
+                  />
+                </div>
               </div>
 
               <button

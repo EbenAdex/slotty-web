@@ -3,9 +3,10 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Menu, X, Settings, LogIn, UserPlus } from "lucide-react";
+import { Menu, X, Settings, LogIn, UserPlus, LogOut } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { useAuth } from "@/components/shared/AuthProvider";
+import { apiRequest, getStoredTokens, setStoredTokens } from "@/lib/api-client";
 
 const NAV_LINKS = [
   { label: "Explore Events", href: "/events" },
@@ -21,6 +22,7 @@ export function Header() {
   const { user, hasAccount, isLoading } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
@@ -76,6 +78,23 @@ export function Header() {
     };
   }, [mobileOpen]);
 
+  const handleSignOut = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      const { refreshToken } = getStoredTokens();
+      if (refreshToken) {
+        await apiRequest("/api/v1/auth/logout", {
+          method: "POST",
+          body: { refreshToken },
+        }).catch(() => {});
+      }
+    } finally {
+      setStoredTokens(null, null);
+      window.location.href = "/login?mode=signin";
+    }
+  };
+
   const displayName =
     user?.fullName?.trim() || user?.email?.split("@")[0] || user?.phone || "Account";
 
@@ -114,7 +133,7 @@ export function Header() {
             })}
           </nav>
 
-          {/* Right Controls: Auth State (Log In / Sign Up / User Full Name & Settings) + Hamburger */}
+          {/* Right Controls: Auth State (Log In / Sign Up / User Full Name, Settings & Sign Out) + Hamburger */}
           <div className="flex items-center gap-2.5">
             {isLoading ? (
               <div className="h-8 w-24 rounded-full bg-white/5 animate-pulse" />
@@ -142,6 +161,17 @@ export function Header() {
                 >
                   <Settings className="h-4 w-4" />
                 </Link>
+
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  disabled={loggingOut}
+                  aria-label="Sign Out"
+                  title="Sign Out"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/20 bg-white/5 text-white transition-colors hover:border-rose-500/60 hover:bg-rose-500/10 hover:text-rose-400 disabled:opacity-50"
+                >
+                  <LogOut className="h-4 w-4" />
+                </button>
               </>
             ) : hasAccount ? (
               <Link
@@ -248,6 +278,28 @@ export function Header() {
                   <Settings className="h-4 w-4" />
                   <span>Settings &amp; More Tools</span>
                 </Link>
+                  <Link
+              href="/dashboard/settlements"
+              className="block rounded-lg px-3 py-2 text-xs font-mono uppercase tracking-wider text-white/75 hover:bg-white/10 hover:text-[#9ee04a]"
+            >
+              NIBSS Payout Manager
+            </Link>
+            <Link
+              href="/contact"
+              className="block rounded-lg px-3 py-2 text-xs font-mono uppercase tracking-wider text-white/75 hover:bg-white/10 hover:text-[#9ee04a]"
+            >
+              Contact Support
+            </Link>
+            
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  disabled={loggingOut}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-xs font-mono font-bold uppercase tracking-wider text-rose-400 hover:bg-rose-500/10 disabled:opacity-50"
+                >
+                  <LogOut className="h-4 w-4" />
+                  <span>{loggingOut ? "Signing Out..." : "Sign Out"}</span>
+                </button>
               </>
             ) : hasAccount ? (
               <Link
@@ -267,18 +319,7 @@ export function Header() {
               </Link>
             )}
 
-            <Link
-              href="/dashboard/settlements"
-              className="block rounded-lg px-3 py-2 text-xs font-mono uppercase tracking-wider text-white/75 hover:bg-white/10 hover:text-[#9ee04a]"
-            >
-              NIBSS Payout Manager
-            </Link>
-            <Link
-              href="/contact"
-              className="block rounded-lg px-3 py-2 text-xs font-mono uppercase tracking-wider text-white/75 hover:bg-white/10 hover:text-[#9ee04a]"
-            >
-              Contact Support
-            </Link>
+          
           </div>
         </div>
 

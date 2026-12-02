@@ -15,11 +15,19 @@ import { downloadProtectedFile } from "@/lib/download-file";
 import { PhoneVerificationCard } from "@/components/auth/PhoneVerificationCard";
 import { HostBankGuard } from "@/components/host/HostBankGuard";
 
+interface SocialsPayload {
+  instagram?: string | null;
+  twitter?: string | null;
+  tiktok?: string | null;
+  website?: string | null;
+}
+
 interface UserMeDto {
   id?: string;
   email?: string;
   fullName?: string;
   phone?: string;
+  socials?: SocialsPayload | null;
 }
 
 interface HostMeDto {
@@ -28,6 +36,7 @@ interface HostMeDto {
   organisationName?: string;
   bio?: string;
   avatarUrl?: string;
+  socials?: SocialsPayload | null;
 }
 
 interface DataRequestDto {
@@ -44,6 +53,10 @@ export default function SettingsPage() {
   // User Profile State
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
+  const [userInstagram, setUserInstagram] = useState("");
+  const [userTwitter, setUserTwitter] = useState("");
+  const [userTiktok, setUserTiktok] = useState("");
+  const [userWebsite, setUserWebsite] = useState("");
   const [savingUser, setSavingUser] = useState(false);
   const [userMsg, setUserMsg] = useState<string | null>(null);
   const [userErr, setUserErr] = useState<string | null>(null);
@@ -53,6 +66,10 @@ export default function SettingsPage() {
   const [displayName, setDisplayName] = useState("");
   const [organisationName, setOrganisationName] = useState("");
   const [bio, setBio] = useState("");
+  const [hostInstagram, setHostInstagram] = useState("");
+  const [hostTwitter, setHostTwitter] = useState("");
+  const [hostTiktok, setHostTiktok] = useState("");
+  const [hostWebsite, setHostWebsite] = useState("");
   const [savingHost, setSavingHost] = useState(false);
   const [hostMsg, setHostMsg] = useState<string | null>(null);
   const [hostErr, setHostErr] = useState<string | null>(null);
@@ -80,6 +97,10 @@ export default function SettingsPage() {
       if (userRes) {
         setFullName(userRes.fullName || "");
         setEmail(userRes.email || "");
+        setUserInstagram(userRes.socials?.instagram || "");
+        setUserTwitter(userRes.socials?.twitter || "");
+        setUserTiktok(userRes.socials?.tiktok || "");
+        setUserWebsite(userRes.socials?.website || "");
       }
 
       if (hostRes && (hostRes.id || hostRes.displayName)) {
@@ -87,6 +108,10 @@ export default function SettingsPage() {
         setDisplayName(hostRes.displayName || "");
         setOrganisationName(hostRes.organisationName || "");
         setBio(hostRes.bio || "");
+        setHostInstagram(hostRes.socials?.instagram || "");
+        setHostTwitter(hostRes.socials?.twitter || "");
+        setHostTiktok(hostRes.socials?.tiktok || "");
+        setHostWebsite(hostRes.socials?.website || "");
       }
 
       const list = Array.isArray(reqsRes) ? reqsRes : reqsRes?.items || [];
@@ -108,9 +133,17 @@ export default function SettingsPage() {
     try {
       await apiRequest("/api/v1/users/me", {
         method: "PATCH",
-        body: { fullName: fullName.trim() },
+        body: {
+          fullName: fullName.trim(),
+          socials: {
+            instagram: userInstagram.trim(),
+            twitter: userTwitter.trim(),
+            tiktok: userTiktok.trim(),
+            website: userWebsite.trim(),
+          },
+        },
       });
-      setUserMsg("Profile name updated. Refresh or navigate to see it in the header.");
+      setUserMsg("Profile details and social handles updated.");
     } catch (err) {
       setUserErr(err instanceof ApiError ? err.message : "Could not update profile.");
     } finally {
@@ -130,9 +163,15 @@ export default function SettingsPage() {
           displayName: displayName.trim(),
           organisationName: organisationName.trim() || undefined,
           bio: bio.trim() || undefined,
+          socials: {
+            instagram: hostInstagram.trim(),
+            twitter: hostTwitter.trim(),
+            tiktok: hostTiktok.trim(),
+            website: hostWebsite.trim(),
+          },
         },
       });
-      setHostMsg("Public organizer profile updated.");
+      setHostMsg("Public organizer profile and verification socials updated.");
     } catch (err) {
       setHostErr(err instanceof ApiError ? err.message : "Could not update host profile.");
     } finally {
@@ -148,7 +187,6 @@ export default function SettingsPage() {
       await downloadProtectedFile("/api/v1/privacy/export", "slotty-ndpa-data-export.json");
       setPrivacyMsg("NDPA 2023 personal data export downloaded.");
     } catch {
-      // Fallback: fetch JSON directly and download
       try {
         const data = await apiRequest<unknown>("/api/v1/privacy/export");
         const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
@@ -218,7 +256,7 @@ export default function SettingsPage() {
         >
           <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase text-[#9ee04a]">
             <User className="h-4 w-4" />
-            <span>Attendee Identity</span>
+            <span>Attendee Identity &amp; Socials</span>
           </div>
 
           {userErr && (
@@ -257,6 +295,49 @@ export default function SettingsPage() {
             </div>
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+            <div>
+              <label className="block text-[11px] font-mono text-white/60 mb-1">Instagram</label>
+              <input
+                type="text"
+                value={userInstagram}
+                onChange={(e) => setUserInstagram(e.target.value)}
+                placeholder="@username"
+                className="w-full rounded-xl border border-white/15 bg-[#161616] px-3.5 py-2 text-xs font-mono text-white focus:border-[#9ee04a] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-mono text-white/60 mb-1">X (Twitter)</label>
+              <input
+                type="text"
+                value={userTwitter}
+                onChange={(e) => setUserTwitter(e.target.value)}
+                placeholder="@username"
+                className="w-full rounded-xl border border-white/15 bg-[#161616] px-3.5 py-2 text-xs font-mono text-white focus:border-[#9ee04a] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-mono text-white/60 mb-1">TikTok</label>
+              <input
+                type="text"
+                value={userTiktok}
+                onChange={(e) => setUserTiktok(e.target.value)}
+                placeholder="@username"
+                className="w-full rounded-xl border border-white/15 bg-[#161616] px-3.5 py-2 text-xs font-mono text-white focus:border-[#9ee04a] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-mono text-white/60 mb-1">Website</label>
+              <input
+                type="text"
+                value={userWebsite}
+                onChange={(e) => setUserWebsite(e.target.value)}
+                placeholder="https://..."
+                className="w-full rounded-xl border border-white/15 bg-[#161616] px-3.5 py-2 text-xs font-mono text-white focus:border-[#9ee04a] focus:outline-none"
+              />
+            </div>
+          </div>
+
           <button
             type="submit"
             disabled={savingUser}
@@ -279,7 +360,7 @@ export default function SettingsPage() {
             >
               <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase text-[#9ee04a]">
                 <Building2 className="h-4 w-4" />
-                <span>Public Organizer Profile</span>
+                <span>Public Organizer Profile &amp; Verification Socials</span>
               </div>
 
               {hostErr && (
@@ -328,6 +409,54 @@ export default function SettingsPage() {
                   placeholder="Tell attendees about the live experiences you host..."
                   className="w-full rounded-xl border border-white/15 bg-[#161616] px-4 py-2.5 text-sm text-white focus:border-[#9ee04a] focus:outline-none"
                 />
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-[11px] font-mono text-white/60">
+                  Public Social Handles (Shown on your event pages &amp; organizer profile)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-mono text-white/60 mb-1">Instagram</label>
+                    <input
+                      type="text"
+                      value={hostInstagram}
+                      onChange={(e) => setHostInstagram(e.target.value)}
+                      placeholder="@lagosjazz"
+                      className="w-full rounded-xl border border-white/15 bg-[#161616] px-3.5 py-2 text-xs font-mono text-white focus:border-[#9ee04a] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-mono text-white/60 mb-1">X (Twitter)</label>
+                    <input
+                      type="text"
+                      value={hostTwitter}
+                      onChange={(e) => setHostTwitter(e.target.value)}
+                      placeholder="@lagosjazz"
+                      className="w-full rounded-xl border border-white/15 bg-[#161616] px-3.5 py-2 text-xs font-mono text-white focus:border-[#9ee04a] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-mono text-white/60 mb-1">TikTok</label>
+                    <input
+                      type="text"
+                      value={hostTiktok}
+                      onChange={(e) => setHostTiktok(e.target.value)}
+                      placeholder="@lagosjazz"
+                      className="w-full rounded-xl border border-white/15 bg-[#161616] px-3.5 py-2 text-xs font-mono text-white focus:border-[#9ee04a] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-mono text-white/60 mb-1">Website</label>
+                    <input
+                      type="text"
+                      value={hostWebsite}
+                      onChange={(e) => setHostWebsite(e.target.value)}
+                      placeholder="https://lagosjazz.ng"
+                      className="w-full rounded-xl border border-white/15 bg-[#161616] px-3.5 py-2 text-xs font-mono text-white focus:border-[#9ee04a] focus:outline-none"
+                    />
+                  </div>
+                </div>
               </div>
 
               <button

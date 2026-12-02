@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Landmark, CheckCircle2, Loader2, ShieldCheck } from "lucide-react";
+import { Landmark, CheckCircle2, Loader2, ShieldCheck, Clock } from "lucide-react";
 import { apiRequest, ApiError } from "@/lib/api-client";
 
 interface BankItem {
@@ -12,12 +12,25 @@ interface BankItem {
 interface HostMeResponse {
   displayName?: string;
   legalName?: string;
+  subaccountCode?: string | null;
+  accountName?: string | null;
   bankAccount?: {
     bankCode?: string;
     bankName?: string;
     accountNumber?: string;
     accountName?: string;
+    subaccountCode?: string | null;
   } | null;
+}
+
+interface BankChangeResponse {
+  status?: "LINKED" | "PENDING";
+  approvalId?: string | null;
+  bankName?: string;
+  accountNumberLast4?: string;
+  accountName?: string;
+  nameMatches?: boolean;
+  subaccountCode?: string | null;
 }
 
 interface HostBankGuardProps {
@@ -34,6 +47,7 @@ export function HostBankGuard({ onBankReady }: HostBankGuardProps) {
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [pendingApproval, setPendingApproval] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -81,6 +95,7 @@ export function HostBankGuard({ onBankReady }: HostBankGuardProps) {
     e.preventDefault();
     setErrorMsg(null);
     setSavedMsg(null);
+    setPendingApproval(false);
 
     if (!bankCode || accountNumber.length !== 10) {
       setErrorMsg("Select your bank and enter a valid 10-digit NUBAN account number.");
@@ -89,14 +104,27 @@ export function HostBankGuard({ onBankReady }: HostBankGuardProps) {
 
     setSaving(true);
     try {
-      await apiRequest("/api/v1/hosts/me/bank-account", {
+      const res = await apiRequest<BankChangeResponse>("/api/v1/hosts/me/bank-account", {
         method: "POST",
         body: { bankCode, accountNumber },
       });
+
       const updated = await apiRequest<HostMeResponse>("/api/v1/hosts/me").catch(() => null);
       if (updated) setHost(updated);
-      setSavedMsg("Direct settlement bank account linked. Ticket sales settle straight to this account.");
-      onBankReady?.(true);
+
+      if (res?.status === "PENDING") {
+        setPendingApproval(true);
+        setSavedMsg(
+          `Bank change to ${res.accountName || accountNumber} (${res.bankName || "Bank"}) submitted for admin approval. Your current subaccount stays active until approved.`
+        );
+      } else {
+        const resolvedName = res?.accountName || updated?.accountName || updated?.bankAccount?.accountName;
+        const subCode = res?.subaccountCode || updated?.subaccountCode || updated?.bankAccount?.subaccountCode;
+        setSavedMsg(
+          `Linked ${resolvedName || "account"}${subCode ? ` (${subCode})` : ""}. Paid ticket sales now settle straight to this bank account.`
+        );
+        onBankReady?.(true);
+      }
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : "Failed to verify bank account.");
     } finally {
@@ -113,7 +141,9 @@ export function HostBankGuard({ onBankReady }: HostBankGuardProps) {
     );
   }
 
-  const hasBank = Boolean(host?.bankAccount?.accountNumber);
+  const hasBank = Boolean(host?.bankAccount?.accountNumber || host?.subaccountCode);
+  const activeSubaccount = host?.subaccountCode || host?.bankAccount?.subaccountCode;
+  const activeAccountName = host?.accountName || host?.bankAccount?.accountName;
 
   return (
     <div className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-6 space-y-4 text-white">
@@ -132,8 +162,25 @@ export function HostBankGuard({ onBankReady }: HostBankGuardProps) {
 
       <p className="text-xs text-white/70 leading-relaxed">
         Slotty does not hold your ticket revenue. Ticket face value is routed directly to your
-        bank account upon checkout via Paystack Split.
+        bank account upon checkout via Paystack Subaccount Split.
       </p>
+
+      {(activeAccountName || activeSubaccount) && (
+        <div className="rounded-xl border border-white/10 bg-[#151515] px-4 py-3 text-xs font-mono flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className="text-white/50">Verified Account: </span>
+            <strong className="text-white">{activeAccountName || "Linked NUBAN"}</strong>
+            {host?.bankAccount?.bankName ? (
+              <span className="text-white/60"> • {host.bankAccount.bankName}</span>
+            ) : null}
+          </div>
+          {activeSubaccount && (
+            <span className="rounded-md border border-[#9ee04a]/30 bg-[#9ee04a]/10 px-2.5 py-0.5 text-[11px] text-[#9ee04a]">
+              {activeSubaccount}
+            </span>
+          )}
+        </div>
+      )}
 
       {errorMsg && (
         <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs font-mono text-rose-300">
@@ -141,8 +188,19 @@ export function HostBankGuard({ onBankReady }: HostBankGuardProps) {
         </div>
       )}
       {savedMsg && (
-        <div className="rounded-xl border border-[#9ee04a]/40 bg-[#9ee04a]/10 p-3 text-xs font-mono text-[#9ee04a]">
-          {savedMsg}
+        <div
+          className={`rounded-xl border p-3 text-xs font-mono flex items-center gap-2 ${
+            pendingApproval
+              ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+              : "border-[#9ee04a]/40 bg-[#9ee04a]/10 text-[#9ee04a]"
+          }`}
+        >
+          {pendingApproval ? (
+            <Clock className="h-4 w-4 shrink-0" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+          )}
+          <span>{savedMsg}</span>
         </div>
       )}
 

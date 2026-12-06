@@ -2,7 +2,7 @@ import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } fro
 import { ConfigService } from '@nestjs/config';
 import { Job, Queue, Worker } from 'bullmq';
 import { AppConfig } from '../config/configuration';
-import { EnqueueOptions, JobHandlerRegistry, JobName, JobScheduler, MAINTENANCE_SCHEDULE, QueueName } from './job-scheduler';
+import { EnqueueOptions, JobHandlerRegistry, JobName, JobScheduler, MAINTENANCE_SCHEDULE, QueueName, toQueueJobId } from './job-scheduler';
 import { RedisConnectionFactory } from './redis-connection.factory';
 
 const WORKER_CONCURRENCY: Record<QueueName, number> = {
@@ -47,7 +47,7 @@ export class BullMqJobScheduler extends JobScheduler implements OnApplicationBoo
     if (!q) throw new Error(`Unknown queue ${queue}`);
     await q.add(name, data, {
       delay: options.delayMs,
-      jobId: options.jobId,
+      jobId: options.jobId ? toQueueJobId(options.jobId) : undefined,
       ...(options.attempts ? { attempts: options.attempts } : {}),
     });
   }

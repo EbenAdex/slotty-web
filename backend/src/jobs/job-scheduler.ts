@@ -17,6 +17,15 @@ export enum JobName {
   ReconcilePayments = 'reconcile-payments',
 }
 
+/**
+ * BullMQ rejects custom job ids that contain ":" (its key separator) or are
+ * plain integers. Ids stay deterministic, so de-duplication still works.
+ */
+export function toQueueJobId(id: string): string {
+  const safe = id.replace(/:/g, '_');
+  return /^\d+$/.test(safe) ? `id_${safe}` : safe;
+}
+
 export interface EnqueueOptions {
   delayMs?: number;
   /** Deterministic id: enqueuing the same id twice is a no-op (BullMQ dedupe). */

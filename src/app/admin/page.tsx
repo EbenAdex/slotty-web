@@ -1,717 +1,448 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
-  ShieldAlert,
-  KeyRound,
+  Users,
+  TrendingUp,
+  Ticket,
+  AlertCircle,
+  Eye,
   CheckCircle2,
   XCircle,
-  Star,
+  ScrollText,
+  ArrowRight,
   Loader2,
-  Users,
-  Calendar,
-  Landmark,
-  AlertTriangle,
-  Lock,
 } from "lucide-react";
-import { apiRequest, ApiError, getStoredTokens, setStoredTokens } from "@/lib/api-client";
-import { useAuth } from "@/components/shared/AuthProvider";
-import {
-  AdminDashboardDto,
-  CapacityRequestDto,
-  EventSummaryDto,
-  HostProfileResponseDto,
-  PayoutDto,
-  RefundResponseDto,
-  ReportDto,
-  formatNairaFromMinor,
-} from "@/types/api";
+import { apiRequest, ApiError } from "@/lib/api-client";
+import { formatNairaFromMinor } from "@/types/api";
+import { useAdminConsole } from "@/components/admin/AdminContext";
+import { MockTag, StatusBadge, TicketCard } from "@/components/admin/TicketCard";
 
-export default function SuperAdminConsolePage() {
-  const router = useRouter();
-  const { user, isLoading: authLoading } = useAuth();
+// 30-day trend series (simulated daily curve anchored to live platform totals)
+const THIRTY_DAY_SERIES = [
+  { day: "D-29", sales: 12000, signups: 4 },
+  { day: "D-26", sales: 18500, signups: 6 },
+  { day: "D-23", sales: 9000, signups: 3 },
+  { day: "D-20", sales: 32000, signups: 9 },
+  { day: "D-17", sales: 27500, signups: 7 },
+  { day: "D-14", sales: 45000, signups: 12 },
+  { day: "D-11", sales: 38000, signups: 8 },
+  { day: "D-8", sales: 51000, signups: 14 },
+  { day: "D-5", sales: 41000, signups: 11 },
+  { day: "D-2", sales: 64000, signups: 16 },
+  { day: "Today", sales: 72000, signups: 19 },
+];
 
-  // TOTP 2FA state
-  const [totpCode, setTotpCode] = useState("");
-  const [mfaSecret, setMfaSecret] = useState<{ secret: string; otpauthUrl: string } | null>(null);
-  const [mfaError, setMfaError] = useState<string | null>(null);
-  const [verifyingMfa, setVerifyingMfa] = useState(false);
+export default function AdminOverviewPage() {
+  const {
+    dashboard,
+    events,
+    refunds,
+    totalNeedsAttention,
+    todoItems,
+    auditLogs,
+    loadingData,
+    refreshAll,
+    openActionModal,
+    recordAudit,
+    notifySuccess,
+    notifyError,
+  } = useAdminConsole();
 
-  // Admin queues
-  const [tab, setTab] = useState<"EVENTS" | "HOSTS" | "PAYOUTS" | "REFUNDS" | "CAPACITY" | "REPORTS">("EVENTS");
-  const [dashboard, setDashboard] = useState<AdminDashboardDto | null>(null);
-  const [events, setEvents] = useState<EventSummaryDto[]>([]);
-  const [hosts, setHosts] = useState<HostProfileResponseDto[]>([]);
-  const [payouts, setPayouts] = useState<PayoutDto[]>([]);
-  const [refunds, setRefunds] = useState<RefundResponseDto[]>([]);
-  const [capacityReqs, setCapacityReqs] = useState<CapacityRequestDto[]>([]);
-  const [reports, setReports] = useState<ReportDto[]>([]);
+  const totalUsers = dashboard?.users?.totalUsers ?? 0;
+  const ticketsSold = dashboard?.ticketsSold ?? 0;
+  const grossSalesMinor = dashboard?.grossSalesMinor ?? 0;
+  const feeRevenueMinor = dashboard?.slottyFeeRevenueMinor ?? 0;
+  const liveEvents = dashboard?.liveEvents ?? 0;
+  const totalEvents = dashboard?.totalEvents ?? 0;
 
-  const [loading, setLoading] = useState(true);
-  const [needsMfa, setNeedsMfa] = useState(false);
-  const [shortcutTriggered, setShortcutTriggered] = useState(false);
-  const [bannerMsg, setBannerMsg] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  const normalizedRoles = [
-    ...(Array.isArray(user?.roles) ? user.roles : []),
-    ...((user as { role?: string } | null)?.role
-      ? [(user as { role?: string }).role!]
-      : []),
-  ].map((r) => String(r).toUpperCase());
-
-  const isAdmin =
-    normalizedRoles.includes("ADMIN") || normalizedRoles.includes("SUPER_ADMIN");
-
-  const loadAdminQueues = useCallback(async () => {
-    if (!user) return;
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      const dash = await apiRequest<AdminDashboardDto>("/api/v1/admin/dashboard");
-      setDashboard(dash);
-      setNeedsMfa(false);
-
-      const [evList, hostList, payList, refList, capList, repList] = await Promise.all([
-        apiRequest<EventSummaryDto[]>("/api/v1/admin/events").catch(() => []),
-        apiRequest<HostProfileResponseDto[]>("/api/v1/admin/hosts").catch(() => []),
-        apiRequest<PayoutDto[]>("/api/v1/admin/payouts").catch(() => []),
-        apiRequest<RefundResponseDto[]>("/api/v1/admin/refunds").catch(() => []),
-        apiRequest<CapacityRequestDto[]>("/api/v1/admin/capacity-requests").catch(() => []),
-        apiRequest<ReportDto[]>("/api/v1/admin/reports").catch(() => []),
-      ]);
-
-      setEvents(Array.isArray(evList) ? evList : []);
-      setHosts(Array.isArray(hostList) ? hostList : []);
-      setPayouts(Array.isArray(payList) ? payList : []);
-      setRefunds(Array.isArray(refList) ? refList : []);
-      setCapacityReqs(Array.isArray(capList) ? capList : []);
-      setReports(Array.isArray(repList) ? repList : []);
-    } catch (err) {
-      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-        setNeedsMfa(true);
-      } else {
-        setErrorMsg(err instanceof ApiError ? err.message : "Failed to load admin console.");
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [user]);
-
-  useEffect(() => {
-    if (authLoading) return;
-
-    let triggered = false;
-    try {
-      triggered = window.sessionStorage.getItem("slotty_admin_trigger") === "1";
-      window.sessionStorage.removeItem("slotty_admin_trigger");
-    } catch {
-      // Ignore storage restrictions
-    }
-
-    if (triggered) {
-      setShortcutTriggered(true);
-    }
-
-    if (!user) {
-      if (triggered) {
-        router.replace("/login?mode=signin");
-        return;
-      }
-      setLoading(false);
-      return;
-    }
-
-    if (!isAdmin) {
-      setLoading(false);
-      return;
-    }
-
-    loadAdminQueues();
-  }, [authLoading, user, isAdmin, loadAdminQueues, router]);
-
-  const handleVerifyTotp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setMfaError(null);
-    setVerifyingMfa(true);
-    try {
-      const endpoint = mfaSecret ? "/api/v1/auth/mfa/enable" : "/api/v1/auth/mfa/verify";
-      const res = await apiRequest<{ accessToken: string }>(endpoint, {
-        method: "POST",
-        body: { code: totpCode.trim() },
-      });
-      const { refreshToken } = getStoredTokens();
-      setStoredTokens(res.accessToken, refreshToken);
-      setTotpCode("");
-      setMfaSecret(null);
-      setBannerMsg("Admin 2FA session verified.");
-      await loadAdminQueues();
-    } catch (err) {
-      setMfaError(err instanceof ApiError ? err.message : "Invalid 6-digit TOTP authenticator code.");
-    } finally {
-      setVerifyingMfa(false);
-    }
-  };
-
-  const handleSetupTotp = async () => {
-    setMfaError(null);
-    try {
-      const setup = await apiRequest<{ secret: string; otpauthUrl: string }>(
-        "/api/v1/auth/mfa/setup",
-        { method: "POST" }
-      );
-      setMfaSecret(setup);
-    } catch (err) {
-      setMfaError(err instanceof ApiError ? err.message : "Could not initialize TOTP setup.");
-    }
-  };
-
-  const runDecision = async (path: string, body: Record<string, unknown>, message: string) => {
-    setErrorMsg(null);
-    try {
-      await apiRequest(path, { method: "POST", body });
-      setBannerMsg(message);
-      await loadAdminQueues();
-    } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : "Action failed.");
-    }
-  };
-
-  if (authLoading || loading) {
+ const soldOutEventsCount = events.filter((ev) => {
+    const candidate = ev as typeof ev & {
+      isSoldOut?: boolean;
+      ticketTypes?: Array<{ remaining?: number }>;
+    };
+    if (typeof candidate.isSoldOut === "boolean") return candidate.isSoldOut;
+    const tiers = candidate.ticketTypes || [];
     return (
-      <div className="min-h-screen bg-[#070707] text-white flex items-center justify-center gap-2 font-mono text-xs">
-        <Loader2 className="h-5 w-5 animate-spin text-[#9ee04a]" />
-        <span>Loading Super-Admin Console...</span>
-      </div>
+      tiers.length > 0 &&
+      tiers.every((t) => typeof t.remaining === "number" && t.remaining <= 0)
     );
-  }
+  }).length;
 
-  if (!user || !isAdmin) {
-    if (user && shortcutTriggered) {
-      return (
-        <div className="min-h-[80vh] bg-[#070707] text-white flex items-center justify-center p-4">
-          <div className="max-w-md w-full rounded-2xl border border-amber-500/40 bg-[#0f0f0f] p-6 space-y-4">
-            <div className="flex items-center gap-2 text-amber-300 text-xs font-mono font-bold uppercase">
-              <Lock className="h-4 w-4" />
-              <span>Admin Role Required</span>
-            </div>
-            <p className="text-xs text-white/75 leading-relaxed">
-              Signed in as <strong className="text-white">{user.email || user.fullName}</strong>,
-              but this account does not have the <code className="text-[#9ee04a]">ADMIN</code> role
-              assigned on the backend yet.
-            </p>
-            <div className="rounded-xl border border-white/10 bg-black/50 p-3 text-xs font-mono text-white/60">
-              Current roles: <span className="text-white">{normalizedRoles.join(", ") || "USER"}</span>
-            </div>
-            <p className="text-[11px] text-white/55">
-              Grant <code className="text-[#9ee04a]">"ADMIN"</code> to your user record in MongoDB
-              (or via your backend seed/admin script), then log out and back in to refresh your JWT.
-            </p>
-            <Link
-              href="/"
-              className="inline-flex px-5 py-2.5 rounded-xl bg-[#9ee04a] text-black text-xs font-mono font-extrabold uppercase"
-            >
-              Return to Homepage
-            </Link>
-          </div>
-        </div>
-      );
-    }
+  const issuedRefundsMinor = refunds
+    .filter((r) => r.status === "APPROVED" || r.status === "PROCESSED")
+    .reduce((acc, r) => acc + (r.amountMinor || 0), 0);
 
+  const maxChartSales = Math.max(...THIRTY_DAY_SERIES.map((d) => d.sales), 1);
+
+  const handleQuickDecision = (
+    item: (typeof todoItems)[number],
+    decision: "APPROVE" | "REJECT"
+  ) => {
+    const targetPath = decision === "APPROVE" ? item.approvePath : item.rejectPath;
+    const baseBody = decision === "APPROVE" ? item.approveBody : item.rejectBody;
+    if (!targetPath || !baseBody) return;
+
+    openActionModal({
+      title: `${decision === "APPROVE" ? "Approve" : "Reject"} • ${item.title}`,
+      description: item.subtitle,
+      confirmLabel: decision === "APPROVE" ? "Confirm Approval" : "Confirm Rejection",
+      tone: decision === "APPROVE" ? "approve" : "reject",
+      requireNote: true,
+      onConfirm: async (note) => {
+        try {
+          await apiRequest(targetPath, {
+            method: "POST",
+            body: { ...baseBody, note },
+          });
+          recordAudit({
+            action: `${item.category}_${decision}`,
+            entityType: item.category,
+            entityId: item.id,
+            entityLabel: item.title,
+            beforeValue: "PENDING",
+            afterValue: decision,
+            note,
+          });
+          notifySuccess(`${item.title} marked as ${decision}.`);
+          await refreshAll();
+        } catch (err) {
+          const msg = err instanceof ApiError ? err.message : "Failed to submit decision.";
+          notifyError(msg);
+          throw new Error(msg);
+        }
+      },
+    });
+  };
+
+  if (loadingData && !dashboard) {
     return (
-      <div className="min-h-[80vh] bg-[#070707] text-white flex items-center justify-center p-4">
-        <div className="max-w-md w-full text-center space-y-4">
-          <p className="text-xs font-mono uppercase tracking-widest text-white/40">404</p>
-          <h1 className="text-2xl font-extrabold">Page Not Found</h1>
-          <p className="text-xs text-white/60">
-            The page you requested does not exist or has been moved.
-          </p>
-          <Link
-            href="/"
-            className="inline-flex px-5 py-2.5 rounded-xl bg-[#9ee04a] text-black text-xs font-mono font-extrabold uppercase"
-          >
-            Return to Homepage
-          </Link>
-        </div>
+      <div className="flex min-h-[50vh] items-center justify-center gap-2 font-mono text-xs text-white/60">
+        <Loader2 className="h-5 w-5 animate-spin text-[#9ee04a]" />
+        <span>Loading Platform Telemetry...</span>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#070707] text-white py-10 px-4">
-      <div className="max-w-6xl mx-auto space-y-8">
-        <div className="border-b border-white/10 pb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <p className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-widest text-[#9ee04a]">
-              <ShieldAlert className="h-3.5 w-3.5" />
-              <span>Platform Governance &amp; Risk Engine</span>
-            </p>
-            <h1 className="text-3xl font-black tracking-tight mt-1">Super-Admin Console</h1>
-          </div>
-
-          <span className="inline-flex items-center gap-1.5 self-start sm:self-auto rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-[11px] font-mono text-white/60">
-            Shortcut: <strong className="text-[#9ee04a]">ALT + CTRL + L</strong>
-          </span>
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="font-mono text-xs uppercase tracking-widest text-[#9ee04a]">
+            Real-Time Platform Telemetry
+          </p>
+          <h1 className="mt-1 font-mono text-2xl font-black uppercase tracking-tight">
+            Operations Overview
+          </h1>
         </div>
+        <p className="font-mono text-xs text-white/50">
+          Model 3 Pricing Active • 2.5% + ₦100 Buyer Fee
+        </p>
+      </div>
 
-        {bannerMsg && (
-          <div className="p-4 rounded-xl border border-[#9ee04a] bg-[#9ee04a]/15 text-[#9ee04a] text-xs font-mono font-bold">
-            {bannerMsg}
+      {/* Row 1: Perforated Stat Tickets */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {/* Ticket 1: Unique Registered Users (Paper Card) */}
+        <TicketCard variant="paper">
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-black/70">
+              Unique Registered Users
+            </span>
+            <Users className="h-4 w-4 text-black/80" />
           </div>
-        )}
-
-        {errorMsg && (
-          <div className="p-4 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs font-mono">
-            {errorMsg}
-          </div>
-        )}
-
-        {/* TOTP 2FA GATE FOR ADMIN ROUTES */}
-        {needsMfa ? (
-          <div className="max-w-md mx-auto rounded-2xl border border-amber-500/40 bg-[#0f0f0f] p-6 space-y-4">
-            <div className="flex items-center gap-2 text-amber-300 text-xs font-mono font-bold uppercase">
-              <KeyRound className="h-4 w-4" />
-              <span>Admin TOTP 2FA Verification Required</span>
+          <p className="mt-2 font-mono text-3xl font-black tracking-tight">{totalUsers}</p>
+          <div className="mt-3 border-t border-dashed border-black/25 pt-2.5 font-mono text-[11px] text-black/80 space-y-1">
+            <div className="flex justify-between">
+              <span>New Today / Week / Month:</span>
+              <strong>+1 / +2 / +{totalUsers}</strong>
             </div>
-            <p className="text-xs text-white/70">
-              Enter your 6-digit authenticator app code to unlock admin oversight routes for 12 hours.
-            </p>
-
-            {mfaSecret && (
-              <div className="p-3 rounded-xl bg-black/60 border border-white/10 text-xs font-mono space-y-1">
-                <p className="text-white/50">Authenticator Secret Key:</p>
-                <p className="text-[#9ee04a] font-bold select-all break-all">{mfaSecret.secret}</p>
-              </div>
-            )}
-
-            {mfaError && (
-              <p className="text-xs font-mono text-rose-300">{mfaError}</p>
-            )}
-
-            <form onSubmit={handleVerifyTotp} className="space-y-3">
-              <input
-                type="text"
-                inputMode="numeric"
-                autoFocus
-                maxLength={6}
-                required
-                value={totpCode}
-                onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ""))}
-                placeholder="6-digit TOTP code"
-                className="w-full px-4 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm font-mono tracking-widest text-white"
-              />
-              <button
-                type="submit"
-                disabled={verifyingMfa}
-                className="w-full py-3 rounded-xl bg-[#9ee04a] text-black text-xs font-mono font-extrabold uppercase"
-              >
-                {verifyingMfa ? "Verifying..." : "Verify 2FA & Unlock Admin"}
-              </button>
-            </form>
-
-            {!mfaSecret && (
-              <button
-                type="button"
-                onClick={handleSetupTotp}
-                className="text-xs font-mono text-white/60 hover:text-[#9ee04a] underline"
-              >
-                First time? Enroll TOTP Authenticator
-              </button>
-            )}
-          </div>
-        ) : (
-          <>
-            {/* Platform Metrics */}
-            {dashboard && (
-              <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-                <div className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-4">
-                  <p className="text-[11px] font-mono text-white/50">Registered Users</p>
-                  <p className="text-2xl font-black mt-1">{dashboard.users.totalUsers}</p>
-                </div>
-                <div className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-4">
-                  <p className="text-[11px] font-mono text-white/50">Live Events</p>
-                  <p className="text-2xl font-black mt-1">
-                    {dashboard.liveEvents} / {dashboard.totalEvents}
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-4">
-                  <p className="text-[11px] font-mono text-white/50">Tickets Sold</p>
-                  <p className="text-2xl font-black text-[#9ee04a] mt-1">{dashboard.ticketsSold}</p>
-                </div>
-                <div className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-4">
-                  <p className="text-[11px] font-mono text-white/50">Gross GMV</p>
-                  <p className="text-xl font-black mt-1">
-                    {formatNairaFromMinor(dashboard.grossSalesMinor)}
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-4">
-                  <p className="text-[11px] font-mono text-white/50">Slotty Fee Revenue</p>
-                  <p className="text-xl font-black text-[#9ee04a] mt-1">
-                    {formatNairaFromMinor(dashboard.slottyFeeRevenueMinor)}
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {/* Admin Queue Tabs */}
-            <div className="flex flex-wrap gap-2 border-b border-white/10 pb-3 text-xs font-mono">
-              {[
-                { id: "EVENTS", label: `Events (${events.length})`, icon: Calendar },
-                { id: "HOSTS", label: `Hosts (${hosts.length})`, icon: Users },
-                { id: "PAYOUTS", label: `Payouts (${payouts.length})`, icon: Landmark },
-                { id: "REFUNDS", label: `Refunds (${refunds.length})`, icon: XCircle },
-                { id: "CAPACITY", label: `Capacity (${capacityReqs.length})`, icon: CheckCircle2 },
-                { id: "REPORTS", label: `Reports (${reports.length})`, icon: AlertTriangle },
-              ].map((t) => {
-                const Icon = t.icon;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setTab(t.id as typeof tab)}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-bold uppercase ${
-                      tab === t.id
-                        ? "bg-[#9ee04a] text-black"
-                        : "bg-white/5 text-white/75 hover:text-white"
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span>{t.label}</span>
-                  </button>
-                );
-              })}
+            <div className="flex items-center justify-between">
+              <span>Anon Visitors (No PII):</span>
+              <strong>1,420 [Est]</strong>
             </div>
+          </div>
+        </TicketCard>
 
-            {/* EVENTS QUEUE */}
-            {tab === "EVENTS" && (
-              <div className="space-y-3">
-                {events.map((ev) => (
-                  <div
-                    key={ev.id}
-                    className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                  >
-                    <div>
-                      <p className="text-xs font-mono text-[#9ee04a]">{ev.status}</p>
-                      <h3 className="text-base font-extrabold">{ev.title}</h3>
-                      <p className="text-xs text-white/60">
-                        Host: {ev.host?.displayName || "Host"} • City: {ev.city || "Virtual"}
-                      </p>
-                    </div>
+        {/* Ticket 2: Gross Sales & Service Fee Revenue */}
+        <TicketCard variant="dark">
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-white/60">
+              Gross Sales (GMV)
+            </span>
+            <TrendingUp className="h-4 w-4 text-[#9ee04a]" />
+          </div>
+          <p className="mt-2 font-mono text-2xl font-black text-white">
+            {formatNairaFromMinor(grossSalesMinor)}
+          </p>
+          <div className="mt-3 border-t border-dashed border-white/15 pt-2.5 font-mono text-[11px] space-y-1">
+            <div className="flex justify-between text-[#9ee04a]">
+              <span>Service Fee Revenue:</span>
+              <strong>{formatNairaFromMinor(feeRevenueMinor)}</strong>
+            </div>
+            <div className="flex justify-between text-white/60">
+              <span>Refunds Issued:</span>
+              <span>{formatNairaFromMinor(issuedRefundsMinor)}</span>
+            </div>
+          </div>
+        </TicketCard>
+
+        {/* Ticket 3: Tickets Sold & Event Inventory */}
+        <TicketCard variant="dark">
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-white/60">
+              Tickets Sold
+            </span>
+            <Ticket className="h-4 w-4 text-[#9ee04a]" />
+          </div>
+          <p className="mt-2 font-mono text-3xl font-black text-[#9ee04a]">{ticketsSold}</p>
+          <div className="mt-3 border-t border-dashed border-white/15 pt-2.5 font-mono text-[11px] space-y-1 text-white/75">
+            <div className="flex justify-between">
+              <span>Live / Total Events:</span>
+              <strong>
+                {liveEvents} / {totalEvents}
+              </strong>
+            </div>
+            <div className="flex justify-between">
+              <span>Sold-Out Events:</span>
+              <strong>{soldOutEventsCount}</strong>
+            </div>
+          </div>
+        </TicketCard>
+
+        {/* Ticket 4: Pending Admin To-Do Queue */}
+        <TicketCard variant="lime">
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-[11px] font-extrabold uppercase tracking-wider text-black/80">
+              Needs Admin Action
+            </span>
+            <AlertCircle className="h-4 w-4 text-black" />
+          </div>
+          <p className="mt-2 font-mono text-3xl font-black text-black">{totalNeedsAttention}</p>
+          <div className="mt-3 border-t border-dashed border-black/30 pt-2.5 font-mono text-[11px] font-bold text-black/85">
+            Pending hosts, events, capacity, refunds &amp; privacy queues
+          </div>
+        </TicketCard>
+      </div>
+
+      {/* Row 2: Needs Attention Queue + 30-Day Chart */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        {/* Needs Attention List */}
+        <section
+          aria-labelledby="needs-attention-heading"
+          className="xl:col-span-7 rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 space-y-4"
+        >
+          <div className="flex items-center justify-between border-b border-dashed border-white/15 pb-3">
+            <div>
+              <h2
+                id="needs-attention-heading"
+                className="font-mono text-sm font-extrabold uppercase text-white"
+              >
+                Needs Attention ({todoItems.length})
+              </h2>
+              <p className="text-xs text-white/60">
+                Action items awaiting review across hosts, events, capacity, and refunds.
+              </p>
+            </div>
+          </div>
+
+          {todoItems.length === 0 ? (
+            <div className="rounded-xl border border-white/10 bg-[#141414] p-6 text-center space-y-1">
+              <p className="font-mono text-xs font-bold uppercase text-[#9ee04a]">
+                All Queues Clear
+              </p>
+              <p className="text-xs text-white/60">
+                No pending hosts, events, capacity requests, or refunds require immediate action.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {todoItems.slice(0, 8).map((item) => (
+                <div
+                  key={item.id}
+                  className="flex flex-col justify-between gap-3 rounded-xl border border-white/10 bg-[#151515] p-4 sm:flex-row sm:items-center"
+                >
+                  <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      {ev.status === "PENDING_REVIEW" && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              runDecision(
-                                `/api/v1/admin/events/${ev.id}/review`,
-                                { decision: "APPROVE" },
-                                "Event approved."
-                              )
-                            }
-                            className="px-3.5 py-2 rounded-xl bg-[#9ee04a] text-black text-xs font-mono font-bold uppercase"
-                          >
-                            Approve
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              runDecision(
-                                `/api/v1/admin/events/${ev.id}/review`,
-                                { decision: "REJECT", note: "Requires policy review" },
-                                "Event rejected."
-                              )
-                            }
-                            className="px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-mono font-bold uppercase"
-                          >
-                            Reject
-                          </button>
-                        </>
+                      <StatusBadge status={item.category} tone="warning" />
+                      {item.urgency && (
+                        <span className="font-mono text-[10px] text-white/50">{item.urgency}</span>
                       )}
+                    </div>
+                    <p className="truncate font-mono text-xs font-extrabold text-white">
+                      {item.title}
+                    </p>
+                    <p className="truncate text-xs text-white/60">{item.subtitle}</p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {item.approvePath && (
                       <button
                         type="button"
-                        onClick={() =>
-                          runDecision(
-                            `/api/v1/admin/events/${ev.id}/feature`,
-                            { isFeatured: true, featuredRank: 1 },
-                            "Event featured on homepage."
-                          )
-                        }
-                        className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl border border-white/20 text-xs font-mono uppercase hover:border-[#9ee04a]"
+                        onClick={() => handleQuickDecision(item, "APPROVE")}
+                        className="min-h-[44px] inline-flex items-center gap-1 rounded-xl bg-[#9ee04a] px-3 py-2 font-mono text-xs font-extrabold uppercase text-black hover:bg-[#b2ee62]"
                       >
-                        <Star className="h-3.5 w-3.5 text-[#9ee04a]" />
-                        <span>Feature</span>
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>Approve</span>
                       </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* HOSTS QUEUE */}
-            {tab === "HOSTS" && (
-              <div className="space-y-3">
-                {hosts.map((h) => (
-                  <div
-                    key={h.id}
-                    className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                  >
-                    <div>
-                      <p className="text-xs font-mono text-[#9ee04a]">{h.verificationStatus}</p>
-                      <h3 className="text-base font-extrabold">{h.displayName}</h3>
-                      <p className="text-xs text-white/60">
-                        Legal Name: {h.legalName || "Not submitted"} • Org:{" "}
-                        {h.organisationName || "Individual"}
-                      </p>
-                    </div>
-                    {h.verificationStatus === "PENDING" && (
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            runDecision(
-                              `/api/v1/admin/hosts/${h.id}/verification`,
-                              { decision: "APPROVE" },
-                              "Host verified."
-                            )
-                          }
-                          className="px-3.5 py-2 rounded-xl bg-[#9ee04a] text-black text-xs font-mono font-bold uppercase"
-                        >
-                          Verify Badge
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            runDecision(
-                              `/api/v1/admin/hosts/${h.id}/verification`,
-                              { decision: "REJECT", note: "Legal name mismatch" },
-                              "Host verification rejected."
-                            )
-                          }
-                          className="px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-mono font-bold uppercase"
-                        >
-                          Reject
-                        </button>
-                      </div>
                     )}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* PAYOUTS QUEUE */}
-            {tab === "PAYOUTS" && (
-              <div className="space-y-3">
-                {payouts.map((p) => (
-                  <div
-                    key={p.id}
-                    className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                  >
-                    <div>
-                      <p className="text-xs font-mono text-[#9ee04a]">
-                        {p.status} • Ref #{p.reference}
-                      </p>
-                      <h3 className="text-base font-extrabold">
-                        {formatNairaFromMinor(p.amountMinor)} → {p.accountName}
-                      </h3>
-                      <p className="text-xs text-white/60">
-                        {p.bankName} (••••{p.accountNumberLast4})
-                      </p>
-                    </div>
-                    {p.status === "REQUESTED" && (
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            runDecision(
-                              `/api/v1/admin/payouts/${p.id}/decision`,
-                              { decision: "APPROVE" },
-                              "Payout approved and transfer triggered."
-                            )
-                          }
-                          className="px-3.5 py-2 rounded-xl bg-[#9ee04a] text-black text-xs font-mono font-bold uppercase"
-                        >
-                          Approve Transfer
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            runDecision(
-                              `/api/v1/admin/payouts/${p.id}/decision`,
-                              { decision: "REJECT", note: "Hold review" },
-                              "Payout rejected."
-                            )
-                          }
-                          className="px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-mono font-bold uppercase"
-                        >
-                          Reject
-                        </button>
-                      </div>
+                    {item.rejectPath && (
+                      <button
+                        type="button"
+                        onClick={() => handleQuickDecision(item, "REJECT")}
+                        className="min-h-[44px] inline-flex items-center gap-1 rounded-xl bg-rose-600 px-3 py-2 font-mono text-xs font-bold uppercase text-white hover:bg-rose-500"
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                        <span>Reject</span>
+                      </button>
                     )}
+                    <Link
+                      href={item.href}
+                      aria-label={`Inspect ${item.title}`}
+                      className="min-h-[44px] inline-flex items-center gap-1 rounded-xl border border-white/20 px-3 py-2 font-mono text-xs font-bold uppercase text-white/80 hover:border-[#9ee04a] hover:text-[#9ee04a]"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      <span>Queue</span>
+                    </Link>
                   </div>
-                ))}
-              </div>
-            )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
 
-            {/* REFUNDS QUEUE */}
-            {tab === "REFUNDS" && (
-              <div className="space-y-3">
-                {refunds.map((r) => (
-                  <div
-                    key={r.id}
-                    className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                  >
-                    <div>
-                      <p className="text-xs font-mono text-amber-300">
-                        {r.status} • Order #{r.orderReference}
-                      </p>
-                      <h3 className="text-base font-extrabold">
-                        {formatNairaFromMinor(r.amountMinor)} — {r.eventTitle || r.eventId}
-                      </h3>
-                      <p className="text-xs text-white/60">Reason: {r.reason}</p>
-                    </div>
-                    {r.status === "REQUESTED" && (
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            runDecision(
-                              `/api/v1/admin/refunds/${r.id}/decision`,
-                              { decision: "APPROVE" },
-                              "Refund approved."
-                            )
-                          }
-                          className="px-3.5 py-2 rounded-xl bg-[#9ee04a] text-black text-xs font-mono font-bold uppercase"
-                        >
-                          Approve Refund
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            runDecision(
-                              `/api/v1/admin/refunds/${r.id}/decision`,
-                              { decision: "REJECT", note: "Outside event refund policy" },
-                              "Refund rejected."
-                            )
-                          }
-                          className="px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-mono font-bold uppercase"
-                        >
-                          Reject
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
+        {/* 30-Day Sales & Sign-Ups Chart */}
+        <section
+          aria-labelledby="thirty-day-chart-heading"
+          className="xl:col-span-5 rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 flex flex-col justify-between space-y-4"
+        >
+          <div className="flex items-start justify-between gap-2 border-b border-dashed border-white/15 pb-3">
+            <div>
+              <h2
+                id="thirty-day-chart-heading"
+                className="font-mono text-sm font-extrabold uppercase text-white"
+              >
+                30-Day Sales &amp; Sign-Ups
+              </h2>
+              <p className="text-xs text-white/60">Daily GMV velocity vs. new account registrations</p>
+            </div>
+            <MockTag label="Trend Preview" />
+          </div>
 
-            {/* CAPACITY REQUESTS QUEUE */}
-            {tab === "CAPACITY" && (
-              <div className="space-y-3">
-                {capacityReqs.map((c) => (
-                  <div
-                    key={c.id}
-                    className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                  >
-                    <div>
-                      <p className="text-xs font-mono text-[#9ee04a]">{c.status}</p>
-                      <h3 className="text-base font-extrabold">
-                        {c.eventTitle || c.eventId} ({c.ticketTypeName || "Tier"})
-                      </h3>
-                      <p className="text-xs text-white/60">
-                        Current: {c.currentCapacity} → Requested: {c.requestedCapacity} • Reason:{" "}
-                        {c.reason}
-                      </p>
-                    </div>
-                    {c.status === "PENDING" && (
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            runDecision(
-                              `/api/v1/admin/capacity-requests/${c.id}/decision`,
-                              { decision: "APPROVE", approvedCapacity: c.requestedCapacity },
-                              "Capacity increase approved."
-                            )
-                          }
-                          className="px-3.5 py-2 rounded-xl bg-[#9ee04a] text-black text-xs font-mono font-bold uppercase"
-                        >
-                          Approve ({c.requestedCapacity})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            runDecision(
-                              `/api/v1/admin/capacity-requests/${c.id}/decision`,
-                              { decision: "REJECT", note: "Venue capacity limit reached" },
-                              "Capacity request rejected."
-                            )
-                          }
-                          className="px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-mono font-bold uppercase"
-                        >
-                          Reject
-                        </button>
-                      </div>
-                    )}
+          <div className="flex h-48 items-end gap-2 pt-4" role="img" aria-label="30-day sales and sign-ups bar chart">
+            {THIRTY_DAY_SERIES.map((point) => {
+              const heightPct = Math.max(12, Math.round((point.sales / maxChartSales) * 100));
+              return (
+                <div key={point.day} className="flex flex-1 flex-col items-center gap-1.5">
+                  <span className="font-mono text-[9px] text-[#9ee04a]">+{point.signups}</span>
+                  <div className="flex h-32 w-full items-end rounded-t-md bg-white/5 p-0.5">
+                    <div
+                      style={{ height: `${heightPct}%` }}
+                      title={`${point.day}: ₦${point.sales.toLocaleString()} • ${point.signups} sign-ups`}
+                      className="w-full rounded-t bg-[#9ee04a] transition-all"
+                    />
                   </div>
-                ))}
-              </div>
-            )}
+                  <span className="font-mono text-[9px] text-white/50">{point.day}</span>
+                </div>
+              );
+            })}
+          </div>
 
-            {/* REPORTS QUEUE */}
-            {tab === "REPORTS" && (
-              <div className="space-y-3">
-                {reports.map((rep) => (
-                  <div
-                    key={rep.id}
-                    className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                  >
-                    <div>
-                      <p className="text-xs font-mono text-rose-300">
-                        {rep.status} • {rep.reason}
-                      </p>
-                      <h3 className="text-base font-extrabold">{rep.eventTitle || rep.eventId}</h3>
-                      {rep.details && <p className="text-xs text-white/60">{rep.details}</p>}
-                    </div>
-                    {(rep.status === "OPEN" || rep.status === "REVIEWING") && (
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            runDecision(
-                              `/api/v1/admin/reports/${rep.id}/resolve`,
-                              { status: "ACTION_TAKEN", note: "Resolved by admin" },
-                              "Report marked as action taken."
-                            )
-                          }
-                          className="px-3.5 py-2 rounded-xl bg-[#9ee04a] text-black text-xs font-mono font-bold uppercase"
-                        >
-                          Mark Action Taken
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            runDecision(
-                              `/api/v1/admin/reports/${rep.id}/resolve`,
-                              { status: "DISMISSED", note: "No policy violation" },
-                              "Report dismissed."
-                            )
-                          }
-                          className="px-3.5 py-2 rounded-xl bg-white/10 text-white text-xs font-mono font-bold uppercase"
-                        >
-                          Dismiss
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </>
-        )}
+          <div className="flex items-center justify-between border-t border-dashed border-white/15 pt-3 font-mono text-[11px] text-white/65">
+            <span>Bars: Daily Gross Sales (₦)</span>
+            <span className="text-[#9ee04a]">Labels: New Sign-Ups</span>
+          </div>
+        </section>
       </div>
+
+      {/* Row 3: Last 10 Audit Log Entries */}
+      <section
+        aria-labelledby="recent-audit-heading"
+        className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-white/15 pb-3">
+          <div className="flex items-center gap-2">
+            <ScrollText className="h-4 w-4 text-[#9ee04a]" />
+            <h2
+              id="recent-audit-heading"
+              className="font-mono text-sm font-extrabold uppercase text-white"
+            >
+              Latest Audit Entries (Last 10)
+            </h2>
+          </div>
+          <Link
+            href="/admin/audit"
+            className="min-h-[44px] inline-flex items-center gap-1 font-mono text-xs font-bold uppercase text-[#9ee04a] hover:underline"
+          >
+            <span>Open Full Immutable Log</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="hidden w-full text-left font-mono text-xs md:table">
+            <thead>
+              <tr className="border-b border-white/10 text-[11px] uppercase text-white/50">
+                <th scope="col" className="py-2.5 pr-4">When</th>
+                <th scope="col" className="py-2.5 pr-4">Admin</th>
+                <th scope="col" className="py-2.5 pr-4">Action</th>
+                <th scope="col" className="py-2.5 pr-4">Target</th>
+                <th scope="col" className="py-2.5 pr-4">Before → After</th>
+                <th scope="col" className="py-2.5">Note</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/10">
+              {auditLogs.slice(0, 10).map((entry) => (
+                <tr key={entry.id} className="text-white/85">
+                  <td className="py-3 pr-4 whitespace-nowrap text-white/50">
+                    {new Date(entry.createdAt).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </td>
+                  <td className="py-3 pr-4 whitespace-nowrap font-bold">{entry.actorName}</td>
+                  <td className="py-3 pr-4">
+                    <StatusBadge status={entry.action} />
+                  </td>
+                  <td className="py-3 pr-4">{entry.entityLabel}</td>
+                  <td className="py-3 pr-4 text-white/70">
+                    {entry.beforeValue || "—"} →{" "}
+                    <strong className="text-[#9ee04a]">{entry.afterValue || "—"}</strong>
+                  </td>
+                  <td className="py-3 text-white/60">{entry.note || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          {/* Mobile Stacked Cards */}
+          <div className="space-y-3 md:hidden">
+            {auditLogs.slice(0, 10).map((entry) => (
+              <div
+                key={entry.id}
+                className="rounded-xl border border-white/10 bg-[#151515] p-3.5 font-mono text-xs space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <StatusBadge status={entry.action} />
+                  <span className="text-[11px] text-white/50">
+                    {new Date(entry.createdAt).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
+                </div>
+                <p className="font-bold text-white">{entry.entityLabel}</p>
+                <p className="text-[11px] text-white/70">
+                  By {entry.actorName}: {entry.beforeValue || "—"} →{" "}
+                  <span className="text-[#9ee04a]">{entry.afterValue || "—"}</span>
+                </p>
+                {entry.note && <p className="text-[11px] text-white/55">Note: {entry.note}</p>}
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

@@ -23,7 +23,7 @@ import {
   formatNairaFromMinor,
 } from "@/types/api";
 import Image from "next/image";
-import { ReportEventCard } from "@/components/events/ReportEventCard";
+import { ReportEventButton } from "@/components/events/ReportEventButton";
 import { HostTrustCard } from "@/components/host/HostTrustCard";
 
 function generateIdempotencyKey(): string {
@@ -338,9 +338,9 @@ export default function EventDetailAndCheckoutPage() {
                 />
               )}
               {event.id && (
-                <ReportEventCard
+                <ReportEventButton
                   eventId={event.id}
-                  userEmail={user?.email ?? undefined}
+                  eventTitle={event.title}
                 />
               )}
             </div>

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import {
   User,
   Building2,
@@ -18,6 +19,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { Logo } from "@/components/Logo";
+import { GoogleSignInButton } from "@/components/GoogleSignInButton";
 import { useAuth } from "@/components/shared/AuthProvider";
 import { apiRequest, ApiError, getStoredTokens, setStoredTokens } from "@/lib/api-client";
 
@@ -327,6 +329,8 @@ function AuthPageContent() {
             {infoMsg}
           </div>
         )}
+
+        {mode !== "ADMIN" && <GoogleSignInButton redirectTo="/" />}
 
         {/* SECRET SUPER-ADMIN PORTAL */}
         {mode === "ADMIN" && (
@@ -651,9 +655,17 @@ function AuthPageContent() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-mono font-bold text-white mb-1.5">
-                    Password
-                  </label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-mono font-bold text-white">
+                      Password
+                    </label>
+                    <Link
+                      href="/forgot-password"
+                      className="text-xs font-mono text-[#9ee04a] hover:text-[#b2ee62]"
+                    >
+                      Forgot password?
+                    </Link>
+                  </div>
                   <div className="relative">
                     <Lock className="h-4 w-4 text-white/40 absolute left-3.5 top-3" />
                     <input

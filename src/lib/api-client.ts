@@ -57,7 +57,7 @@ export class ApiError extends Error {
 // Single-flight refresh lock to respect single-use refresh tokens
 let activeRefreshPromise: Promise<string | null> | null = null;
 
-async function rotateAccessToken(): Promise<string | null> {
+export async function rotateAccessToken(): Promise<string | null> {
   if (activeRefreshPromise) return activeRefreshPromise;
 
   activeRefreshPromise = (async () => {

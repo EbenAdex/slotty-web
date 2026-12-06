@@ -1,306 +1,460 @@
 "use client";
 
-import React, { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
-  ShieldCheck,
+  Shield,
   KeyRound,
-  MonitorSmartphone,
-  LogOut,
-  Lock,
-  UserCog,
+  UserPlus,
+  Check,
+  X,
+  Plus,
+  Trash2,
+  Loader2,
+  AlertCircle,
+  CheckCircle2,
 } from "lucide-react";
-import { useAdminConsole } from "@/components/admin/AdminContext";
-import { maskEmail, ROLE_PERMISSIONS, StaffRole } from "@/components/admin/admin-types";
-import { MockTag, StatusBadge, TicketCard } from "@/components/admin/TicketCard";
+import { ApiError } from "@/lib/api-client";
+import {
+  getAdminRoles,
+  createAdminRole,
+  updateAdminRole,
+  deleteAdminRole,
+  getAdminAccounts,
+  grantAdminAccess,
+  updateAdminAccount,
+  resetAdminAccount2FA,
+  getAdminApprovals,
+  decideAdminApproval,
+} from "@/lib/slotty-admin-api";
 
-interface StaffMember {
-  id: string;
-  fullName: string;
-  email: string;
-  role: StaffRole;
-  totpEnabled: boolean;
-  lastActiveAt: string;
+interface AdminRoleItem {
+  key: string;
+  name: string;
+  permissions?: string[];
+  isSystem?: boolean;
 }
 
-interface AdminSessionRecord {
+interface AdminAccountItem {
   id: string;
-  staffName: string;
-  staffEmail: string;
-  device: string;
-  ipRegion: string;
-  mfaVerified: boolean;
-  expiresAt: string;
-  isCurrent?: boolean;
+  email?: string;
+  fullName?: string;
+  roleKeys?: string[];
+  roles?: string[];
+  isActive?: boolean;
+  mfaEnabled?: boolean;
 }
 
-export default function AdminTeamAndSecurityPage() {
-  const {
-    adminName,
-    adminEmail,
-    staffRole,
-    canAccessSection,
-    openActionModal,
-    recordAudit,
-    notifySuccess,
-  } = useAdminConsole();
+interface SecondApprovalItem {
+  id: string;
+  type?: string;
+  summary?: string;
+  requestedBy?: string;
+  status: string;
+  createdAt?: string;
+}
 
-  const [staffList, setStaffList] = useState<StaffMember[]>([
-    {
-      id: "stf-1",
-      fullName: adminName,
-      email: adminEmail,
-      role: "SUPER_ADMIN",
-      totpEnabled: true,
-      lastActiveAt: new Date().toISOString(),
-    },
-    {
-      id: "stf-2",
-      fullName: "Ngozi Eze",
-      email: "ngozi.finance@slotty.africa",
-      role: "FINANCE",
-      totpEnabled: true,
-      lastActiveAt: new Date(Date.now() - 3600 * 1000 * 2).toISOString(),
-    },
-    {
-      id: "stf-3",
-      fullName: "Seyi Ogunleye",
-      email: "seyi.support@slotty.africa",
-      role: "SUPPORT",
-      totpEnabled: true,
-      lastActiveAt: new Date(Date.now() - 3600 * 1000 * 5).toISOString(),
-    },
-    {
-      id: "stf-4",
-      fullName: "Amina Yusuf",
-      email: "amina.trust@slotty.africa",
-      role: "MODERATOR",
-      totpEnabled: false,
-      lastActiveAt: new Date(Date.now() - 3600 * 1000 * 18).toISOString(),
-    },
-  ]);
-
-  const [sessions, setSessions] = useState<AdminSessionRecord[]>([
-    {
-      id: "sess-current",
-      staffName: adminName,
-      staffEmail: adminEmail,
-      device: "Chrome on Windows • Current Session",
-      ipRegion: "Lagos, NG",
-      mfaVerified: true,
-      expiresAt: new Date(Date.now() + 3600 * 1000 * 11).toISOString(),
-      isCurrent: true,
-    },
-    {
-      id: "sess-fin-01",
-      staffName: "Ngozi Eze",
-      staffEmail: "ngozi.finance@slotty.africa",
-      device: "Safari on macOS",
-      ipRegion: "Lagos, NG",
-      mfaVerified: true,
-      expiresAt: new Date(Date.now() + 3600 * 1000 * 6).toISOString(),
-    },
-  ]);
-
-  if (!canAccessSection("security")) {
-    return (
-      <TicketCard variant="dark" perforated={false}>
-        <div className="flex items-center gap-3 font-mono text-xs text-rose-300">
-          <Lock className="h-5 w-5 shrink-0" />
-          <span>
-            Only <strong>SUPER_ADMIN</strong> operators can manage staff roles, 2FA policies, and
-            active sessions.
-          </span>
-        </div>
-      </TicketCard>
-    );
+function toList<T>(res: unknown, key: string): T[] {
+  if (Array.isArray(res)) return res as T[];
+  if (res && typeof res === "object") {
+    const obj = res as Record<string, unknown>;
+    if (Array.isArray(obj.items)) return obj.items as T[];
+    if (Array.isArray(obj[key])) return obj[key] as T[];
   }
+  return [];
+}
 
-  const handleRoleChange = (member: StaffMember, nextRole: StaffRole) => {
-    if (member.role === nextRole) return;
-    openActionModal({
-      title: `Change Staff Role • ${member.fullName}`,
-      description: `Update ${maskEmail(member.email)} from ${member.role} to ${nextRole}.`,
-      confirmLabel: `Assign ${nextRole}`,
-      tone: "danger",
-      requireNote: true,
-      requireRiskConfirmation: nextRole === "SUPER_ADMIN",
-      riskConfirmationText:
-        "Granting SUPER_ADMIN gives full access to payouts, fees, privacy, and staff roles.",
-      onConfirm: async (note) => {
-        setStaffList((prev) =>
-          prev.map((s) => (s.id === member.id ? { ...s, role: nextRole } : s))
-        );
-        recordAudit({
-          action: "STAFF_ROLE_UPDATED",
-          entityType: "STAFF",
-          entityId: member.id,
-          entityLabel: `${member.fullName} (${maskEmail(member.email)})`,
-          beforeValue: member.role,
-          afterValue: nextRole,
-          note,
-        });
-        notifySuccess(`Updated ${member.fullName} to ${nextRole}.`);
-      },
-    });
-  };
+export default function AdminSecurityAndRbacPage() {
+  const [roles, setRoles] = useState<AdminRoleItem[]>([]);
+  const [admins, setAdmins] = useState<AdminAccountItem[]>([]);
+  const [approvals, setApprovals] = useState<SecondApprovalItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [bannerMsg, setBannerMsg] = useState<string | null>(null);
+  const [bannerErr, setBannerErr] = useState<string | null>(null);
 
-  const handleRevokeSession = (sess: AdminSessionRecord) => {
-    openActionModal({
-      title: `Revoke Admin Session • ${sess.staffName}`,
-      description: `${sess.device} (${sess.ipRegion}). Immediately invalidates the 12-hour 2FA JWT.`,
-      confirmLabel: "Revoke Session",
-      tone: "danger",
-      requireNote: true,
-      onConfirm: async (note) => {
-        setSessions((prev) => prev.filter((item) => item.id !== sess.id));
-        recordAudit({
-          action: "ADMIN_SESSION_REVOKED",
-          entityType: "SESSION",
-          entityId: sess.id,
-          entityLabel: `${sess.staffName} • ${sess.device}`,
-          beforeValue: "ACTIVE",
-          afterValue: "REVOKED",
-          note,
-        });
-        notifySuccess(`Session ${sess.id} revoked.`);
-      },
-    });
+  // New Role form
+  const [roleKey, setRoleKey] = useState("");
+  const [roleName, setRoleName] = useState("");
+  const [rolePerms, setRolePerms] = useState("events:read, refunds:approve");
+
+  // Grant Admin form
+  const [adminEmail, setAdminEmail] = useState("");
+  const [adminRoleInput, setAdminRoleInput] = useState("OPS_ADMIN");
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [rolesRes, adminsRes, approvalsRes] = await Promise.all([
+        getAdminRoles().catch(() => []),
+        getAdminAccounts().catch(() => []),
+        getAdminApprovals().catch(() => []),
+      ]);
+      setRoles(toList<AdminRoleItem>(rolesRes, "roles"));
+      setAdmins(toList<AdminAccountItem>(adminsRes, "admins"));
+      setApprovals(toList<SecondApprovalItem>(approvalsRes, "approvals"));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  const runAction = async (key: string, fn: () => Promise<unknown>, okMsg: string) => {
+    setBannerErr(null);
+    setBannerMsg(null);
+    setBusyKey(key);
+    try {
+      await fn();
+      setBannerMsg(okMsg);
+      await loadAll();
+    } catch (err) {
+      setBannerErr(err instanceof ApiError ? err.message : "Action failed.");
+    } finally {
+      setBusyKey(null);
+    }
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="font-mono text-xs uppercase tracking-widest text-[#9ee04a]">
-            RBAC, Mandatory TOTP 2FA &amp; Session Controls
-          </p>
-          <div className="mt-1 flex flex-wrap items-center gap-2.5">
-            <h1 className="font-mono text-2xl font-black uppercase">Team &amp; Security</h1>
-            <MockTag label="Staff RBAC Endpoint Needed" />
-          </div>
-        </div>
+    <div className="space-y-8 text-white">
+      <div>
+        <p className="text-xs font-mono uppercase tracking-wider text-[#9ee04a]">
+          Dual-Control Governance & RBAC
+        </p>
+        <h1 className="text-2xl font-black tracking-tight mt-0.5">
+          Security, Roles & Second-Approvals
+        </h1>
       </div>
 
-      {/* Mandatory 2FA Status Banner */}
-      <TicketCard variant="paper">
-        <div className="flex flex-wrap items-center justify-between gap-4 font-mono text-xs">
-          <div className="flex items-center gap-3">
-            <KeyRound className="h-6 w-6 text-black shrink-0" />
-            <div>
-              <p className="font-extrabold uppercase text-black">
-                Hardware / App TOTP 2FA Enforced for All Admins
+      {bannerErr && (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs font-mono text-rose-300 flex items-center gap-2">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{bannerErr}</span>
+        </div>
+      )}
+      {bannerMsg && (
+        <div className="rounded-xl border border-[#9ee04a]/40 bg-[#9ee04a]/10 p-3.5 text-xs font-mono text-[#9ee04a] flex items-center gap-2">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{bannerMsg}</span>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="py-14 flex items-center justify-center gap-2 text-xs font-mono text-white/60">
+          <Loader2 className="h-5 w-5 animate-spin text-[#9ee04a]" />
+          <span>Loading RBAC & dual-control queues...</span>
+        </div>
+      ) : (
+        <>
+          {/* 1. SECOND-APPROVAL QUEUE */}
+          <div className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 space-y-4">
+            <div className="flex items-center gap-2">
+              <Shield className="h-5 w-5 text-[#9ee04a]" />
+              <h2 className="text-base font-extrabold">
+                Second-Approval Queue ({approvals.length})
+              </h2>
+            </div>
+            {approvals.length === 0 ? (
+              <p className="text-xs font-mono text-white/50">
+                No high-risk actions awaiting secondary sign-off.
               </p>
-              <p className="text-black/75">
-                Admin JWT sessions expire after 12 hours and require re-verification via{" "}
-                <code>/api/v1/auth/mfa/verify</code>.
-              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {approvals.map((ap) => {
+                  const st = (ap.status || "PENDING").toUpperCase();
+                  return (
+                    <div
+                      key={ap.id}
+                      className="rounded-xl border border-white/10 bg-[#161616] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs font-mono"
+                    >
+                      <div>
+                        <p className="font-bold text-white">
+                          {ap.type || "SENSITIVE_ACTION"} • {ap.summary || ap.id}
+                        </p>
+                        {ap.requestedBy && (
+                          <p className="text-[11px] text-white/55">
+                            Requested by: {ap.requestedBy}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded bg-white/5 px-2 py-1 text-[10px] font-bold uppercase text-[#9ee04a]">
+                          {st}
+                        </span>
+                        {st === "PENDING" && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busyKey === `ap-${ap.id}`}
+                              onClick={() =>
+                                runAction(
+                                  `ap-${ap.id}`,
+                                  () =>
+                                    decideAdminApproval(ap.id, {
+                                      decision: "APPROVE",
+                                    }),
+                                  "Second approval granted."
+                                )
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#9ee04a] px-2.5 py-1.5 text-[11px] font-extrabold uppercase text-black"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              <span>Approve</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyKey === `ap-${ap.id}`}
+                              onClick={() =>
+                                runAction(
+                                  `ap-${ap.id}`,
+                                  () =>
+                                    decideAdminApproval(ap.id, {
+                                      decision: "REJECT",
+                                    }),
+                                  "Second approval rejected."
+                                )
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-bold uppercase text-rose-300"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                              <span>Reject</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* 2. ADMIN ACCOUNTS & 2FA RESET */}
+          <div className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 space-y-4">
+            <h2 className="text-base font-extrabold">
+              Admin Accounts ({admins.length})
+            </h2>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!adminEmail.trim()) return;
+                runAction(
+                  "grant-admin",
+                  async () => {
+                    await grantAdminAccess({
+                      email: adminEmail.trim(),
+                      roleKeys: adminRoleInput
+                        .split(",")
+                        .map((s) => s.trim())
+                        .filter(Boolean),
+                    });
+                    setAdminEmail("");
+                  },
+                  "Admin access granted."
+                );
+              }}
+              className="flex flex-wrap gap-2.5"
+            >
+              <input
+                type="email"
+                required
+                value={adminEmail}
+                onChange={(e) => setAdminEmail(e.target.value)}
+                placeholder="Existing user email..."
+                className="flex-1 min-w-[200px] rounded-xl border border-white/15 bg-[#171717] px-3.5 py-2 text-xs text-white"
+              />
+              <input
+                type="text"
+                required
+                value={adminRoleInput}
+                onChange={(e) => setAdminRoleInput(e.target.value)}
+                placeholder="Role keys (comma-separated)"
+                className="flex-1 min-w-[180px] rounded-xl border border-white/15 bg-[#171717] px-3.5 py-2 text-xs font-mono text-white"
+              />
+              <button
+                type="submit"
+                disabled={busyKey === "grant-admin"}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#9ee04a] px-4 py-2 text-xs font-mono font-extrabold uppercase text-black"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                <span>Grant Admin</span>
+              </button>
+            </form>
+
+            <div className="space-y-2">
+              {admins.map((adm) => {
+                const active = adm.isActive !== false;
+                const assignedRoles = adm.roleKeys || adm.roles || [];
+                return (
+                  <div
+                    key={adm.id}
+                    className="rounded-xl border border-white/10 bg-[#161616] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs font-mono"
+                  >
+                    <div>
+                      <p className="font-bold text-white">
+                        {adm.fullName || adm.email || adm.id}
+                      </p>
+                      <p className="text-[11px] text-white/55">
+                        Roles: {assignedRoles.join(", ") || "ADMIN"} •{" "}
+                        {active ? "ACTIVE" : "DEACTIVATED"}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runAction(
+                            `2fa-${adm.id}`,
+                            () => resetAdminAccount2FA(adm.id),
+                            "Admin 2FA reset; they must re-enrol on next login."
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-bold uppercase text-amber-300"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" />
+                        <span>Reset 2FA</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runAction(
+                            `toggle-adm-${adm.id}`,
+                            () =>
+                              updateAdminAccount(adm.id, {
+                                isActive: !active,
+                              }),
+                            active ? "Admin deactivated." : "Admin reactivated."
+                          )
+                        }
+                        className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-bold uppercase text-white"
+                      >
+                        {active ? "Deactivate" : "Reactivate"}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
-          <StatusBadge status="2FA Policy: Mandatory" tone="success" />
-        </div>
-      </TicketCard>
 
-      {/* Role Scope Overview */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 font-mono text-xs">
-        {(Object.keys(ROLE_PERMISSIONS) as StaffRole[]).map((roleKey) => (
-          <div
-            key={roleKey}
-            className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-4 space-y-1.5"
-          >
-            <p className="font-extrabold text-[#9ee04a]">{roleKey}</p>
-            <p className="text-[11px] text-white/65">
-              Accesses {ROLE_PERMISSIONS[roleKey].length} of 12 console sections (
-              {ROLE_PERMISSIONS[roleKey].slice(0, 3).join(", ")}...)
-            </p>
+          {/* 3. CUSTOM ROLES & PERMISSIONS */}
+          <div className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 space-y-4">
+            <h2 className="text-base font-extrabold">
+              Admin Roles & Permissions ({roles.length})
+            </h2>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!roleKey.trim() || !roleName.trim()) return;
+                runAction(
+                  "create-role",
+                  async () => {
+                    await createAdminRole({
+                      key: roleKey.trim().toUpperCase(),
+                      name: roleName.trim(),
+                      permissions: rolePerms
+                        .split(",")
+                        .map((p) => p.trim())
+                        .filter(Boolean),
+                    });
+                    setRoleKey("");
+                    setRoleName("");
+                  },
+                  "Custom admin role created."
+                );
+              }}
+              className="grid grid-cols-1 sm:grid-cols-4 gap-2.5"
+            >
+              <input
+                type="text"
+                required
+                value={roleKey}
+                onChange={(e) => setRoleKey(e.target.value)}
+                placeholder="ROLE_KEY (e.g. FINANCE_OPS)"
+                className="rounded-xl border border-white/15 bg-[#171717] px-3 py-2 text-xs font-mono text-white"
+              />
+              <input
+                type="text"
+                required
+                value={roleName}
+                onChange={(e) => setRoleName(e.target.value)}
+                placeholder="Display Name"
+                className="rounded-xl border border-white/15 bg-[#171717] px-3 py-2 text-xs text-white"
+              />
+              <input
+                type="text"
+                value={rolePerms}
+                onChange={(e) => setRolePerms(e.target.value)}
+                placeholder="Permissions (comma-separated)"
+                className="rounded-xl border border-white/15 bg-[#171717] px-3 py-2 text-xs font-mono text-white"
+              />
+              <button
+                type="submit"
+                disabled={busyKey === "create-role"}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#9ee04a] px-4 py-2 text-xs font-mono font-extrabold uppercase text-black"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Create Role</span>
+              </button>
+            </form>
+
+            <div className="space-y-2">
+              {roles.map((r) => (
+                <div
+                  key={r.key}
+                  className="rounded-xl border border-white/10 bg-[#161616] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-mono"
+                >
+                  <div>
+                    <p className="font-bold text-white">
+                      {r.name} <span className="text-[#9ee04a]">({r.key})</span>
+                    </p>
+                    <p className="text-[11px] text-white/55">
+                      {(r.permissions || []).join(", ") || "No explicit permissions listed"}
+                    </p>
+                  </div>
+                  {!r.isSystem && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runAction(
+                            `edit-role-${r.key}`,
+                            () =>
+                              updateAdminRole(r.key, {
+                                name: r.name,
+                                permissions: r.permissions || [],
+                              }),
+                            `Role ${r.key} synced.`
+                          )
+                        }
+                        className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-bold uppercase text-white/80"
+                      >
+                        Sync
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runAction(
+                            `del-role-${r.key}`,
+                            () => deleteAdminRole(r.key),
+                            `Role ${r.key} deleted.`
+                          )
+                        }
+                        className="rounded-lg border border-rose-500/35 bg-rose-500/10 p-1.5 text-rose-300"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
-        ))}
-      </div>
-
-      {/* Staff List */}
-      <section className="space-y-3">
-        <div className="flex items-center gap-2 font-mono text-xs font-extrabold uppercase text-white">
-          <UserCog className="h-4 w-4 text-[#9ee04a]" />
-          <span>Authorized Operations Staff ({staffList.length})</span>
-        </div>
-
-        {staffList.map((member) => (
-          <TicketCard key={member.id} variant="dark">
-            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center font-mono text-xs">
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <StatusBadge status={member.role} tone="neutral" />
-                  <StatusBadge
-                    status={member.totpEnabled ? "2FA Enrolled" : "2FA Pending Setup"}
-                    tone={member.totpEnabled ? "success" : "danger"}
-                  />
-                </div>
-                <h2 className="text-sm font-extrabold text-white">{member.fullName}</h2>
-                <p className="text-white/65">
-                  {maskEmail(member.email)} • Last active:{" "}
-                  {new Date(member.lastActiveAt).toLocaleString()}
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <label htmlFor={`staff-role-${member.id}`} className="sr-only">
-                  Assign role for {member.fullName}
-                </label>
-                <select
-                  id={`staff-role-${member.id}`}
-                  value={member.role}
-                  onChange={(e) => handleRoleChange(member, e.target.value as StaffRole)}
-                  className="min-h-[44px] rounded-xl border border-white/20 bg-[#161616] px-3 text-base text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9ee04a]"
-                >
-                  <option value="SUPER_ADMIN">SUPER_ADMIN</option>
-                  <option value="FINANCE">FINANCE</option>
-                  <option value="SUPPORT">SUPPORT</option>
-                  <option value="MODERATOR">MODERATOR</option>
-                </select>
-              </div>
-            </div>
-          </TicketCard>
-        ))}
-      </section>
-
-      {/* Active Sessions */}
-      <section className="space-y-3">
-        <div className="flex items-center gap-2 font-mono text-xs font-extrabold uppercase text-white">
-          <MonitorSmartphone className="h-4 w-4 text-[#9ee04a]" />
-          <span>Active 2FA Admin Sessions ({sessions.length})</span>
-        </div>
-
-        {sessions.map((sess) => (
-          <TicketCard key={sess.id} variant="dark">
-            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center font-mono text-xs">
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <StatusBadge
-                    status={sess.mfaVerified ? "2FA Verified" : "Unverified"}
-                    tone="success"
-                  />
-                  <span className="text-white/55">{sess.ipRegion}</span>
-                </div>
-                <p className="font-bold text-white">{sess.device}</p>
-                <p className="text-white/65">
-                  {sess.staffName} ({maskEmail(sess.staffEmail)}) • Expires:{" "}
-                  {new Date(sess.expiresAt).toLocaleTimeString()}
-                </p>
-              </div>
-
-              {!sess.isCurrent && (
-                <button
-                  type="button"
-                  onClick={() => handleRevokeSession(sess)}
-                  className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2 font-bold uppercase text-rose-300 hover:bg-rose-500/20"
-                >
-                  <LogOut className="h-4 w-4" />
-                  <span>Revoke</span>
-                </button>
-              )}
-            </div>
-          </TicketCard>
-        ))}
-      </section>
+        </>
+      )}
     </div>
   );
 }

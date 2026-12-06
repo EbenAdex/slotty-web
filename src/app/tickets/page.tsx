@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import QRCode from "qrcode";
 import {
   Ticket,
   Download,
@@ -9,26 +10,54 @@ import {
   RotateCcw,
   CreditCard,
   Loader2,
-  QrCode,
   CheckCircle2,
   AlertCircle,
+  History,
+  Receipt,
+  XCircle,
+  Video,
+  ExternalLink,
+  X,
 } from "lucide-react";
 import { apiRequest, ApiError } from "@/lib/api-client";
-import { downloadProtectedFile } from "@/lib/download-file";
+import { downloadProtectedFile, fetchProtectedObjectUrl } from "@/lib/download-file";
+import {
+  getTicketDetail,
+  getTicketHistory,
+  getEventOnlineAccess,
+  getOrderReceipt,
+  cancelUnpaidOrder,
+  getMyRefundRequests,
+  TicketDetailDto,
+  TicketScanHistoryItemDto,
+  OrderReceiptDto,
+  OnlineAccessDto,
+  RefundRequestItemDto,
+} from "@/lib/slotty-discovery";
 import { formatNairaFromMinor } from "@/types/api";
 
 interface TicketItemDto {
   id: string;
   code?: string;
   qrPayload?: string;
+  qrToken?: string;
   status: string;
   tierName?: string;
   ticketTypeName?: string;
+  eventId?: string;
   eventTitle?: string;
   eventSlug?: string;
   venueName?: string;
   startsAt?: string;
+  isOnline?: boolean;
   orderReference?: string;
+  event?: {
+    id?: string;
+    title?: string;
+    venueName?: string;
+    startsAt?: string;
+    isOnline?: boolean;
+  };
 }
 
 interface OrderItemDto {
@@ -39,9 +68,83 @@ interface OrderItemDto {
   createdAt?: string;
 }
 
+function TicketQrGraphic({
+  ticketId,
+  value,
+  code,
+}: {
+  ticketId: string;
+  value: string;
+  code: string;
+}) {
+  const [imgSrc, setImgSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    let createdObjectUrl: string | null = null;
+
+    (async () => {
+      try {
+        const objectUrl = await fetchProtectedObjectUrl(
+          `/api/v1/tickets/${encodeURIComponent(ticketId)}/qr.png`
+        );
+        if (!active) {
+          URL.revokeObjectURL(objectUrl);
+          return;
+        }
+        createdObjectUrl = objectUrl;
+        setImgSrc(objectUrl);
+      } catch {
+        // Fallback to local QR generation if backend PNG is unavailable
+        try {
+          const dataUrl = await QRCode.toDataURL(value, {
+            width: 180,
+            margin: 2,
+            color: { dark: "#070707", light: "#ffffff" },
+          });
+          if (active) setImgSrc(dataUrl);
+        } catch {
+          if (active) setImgSrc(null);
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+      if (createdObjectUrl) URL.revokeObjectURL(createdObjectUrl);
+    };
+  }, [ticketId, value]);
+
+  return (
+    <div className="mt-3 rounded-xl border border-white/15 bg-[#141414] p-3.5 flex items-center gap-4">
+      {imgSrc ? (
+        <img
+          src={imgSrc}
+          alt={`QR Pass ${code}`}
+          className="h-24 w-24 rounded-lg bg-white p-1 shrink-0 object-contain"
+        />
+      ) : (
+        <div className="h-24 w-24 rounded-lg bg-white/10 animate-pulse shrink-0" />
+      )}
+      <div className="min-w-0 space-y-1">
+        <p className="text-[10px] font-mono uppercase tracking-wider text-[#9ee04a]">
+          Gate Scan Code
+        </p>
+        <p className="text-sm font-mono font-extrabold tracking-widest text-white">
+          {code}
+        </p>
+        <p className="text-[11px] text-white/55">
+          Present this QR code at the venue entrance for instant validation.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export default function MyTicketsPage() {
   const [tickets, setTickets] = useState<TicketItemDto[]>([]);
   const [orders, setOrders] = useState<OrderItemDto[]>([]);
+  const [refunds, setRefunds] = useState<RefundRequestItemDto[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -53,20 +156,37 @@ export default function MyTicketsPage() {
   const [refundReason, setRefundReason] = useState("");
   const [submittingRefund, setSubmittingRefund] = useState(false);
 
+  // Pass Inspector (Detail + Scan History) modal state
+  const [inspectingTicketId, setInspectingTicketId] = useState<string | null>(null);
+  const [inspectDetail, setInspectDetail] = useState<TicketDetailDto | null>(null);
+  const [inspectHistory, setInspectHistory] = useState<TicketScanHistoryItemDto[]>([]);
+  const [loadingInspect, setLoadingInspect] = useState(false);
+
+  // Order Receipt modal state
+  const [receiptModal, setReceiptModal] = useState<OrderReceiptDto | null>(null);
+
+  // Online Event Access modal state
+  const [onlineModal, setOnlineModal] = useState<{
+    title: string;
+    access: OnlineAccessDto;
+  } | null>(null);
+
   const loadWallet = useCallback(async () => {
     setLoading(true);
     try {
-      const [ticketsRes, ordersRes] = await Promise.all([
+      const [ticketsRes, ordersRes, refundsRes] = await Promise.all([
         apiRequest<TicketItemDto[] | { items?: TicketItemDto[] }>("/api/v1/tickets").catch(
           () => []
         ),
         apiRequest<OrderItemDto[] | { items?: OrderItemDto[] }>("/api/v1/orders").catch(
           () => []
         ),
+        getMyRefundRequests().catch(() => []),
       ]);
 
       setTickets(Array.isArray(ticketsRes) ? ticketsRes : ticketsRes?.items || []);
       setOrders(Array.isArray(ordersRes) ? ordersRes : ordersRes?.items || []);
+      setRefunds(refundsRes);
     } finally {
       setLoading(false);
     }
@@ -91,8 +211,81 @@ export default function MyTicketsPage() {
           : `/api/v1/tickets/${encodeURIComponent(ticketId)}/calendar.ics`;
       const ext = kind === "pdf" ? "pdf" : "ics";
       await downloadProtectedFile(path, `slotty-ticket-${label}.${ext}`);
-    } catch {
-      setBannerErr(`Could not download ${kind.toUpperCase()} pass right now.`);
+    } catch (err) {
+      setBannerErr(
+        err instanceof Error
+          ? err.message
+          : `Could not download ${kind.toUpperCase()} pass right now.`
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleOpenPassInspector = async (ticketId: string) => {
+    setBannerErr(null);
+    setInspectingTicketId(ticketId);
+    setInspectDetail(null);
+    setInspectHistory([]);
+    setLoadingInspect(true);
+    try {
+      const [detail, history] = await Promise.all([
+        getTicketDetail(ticketId),
+        getTicketHistory(ticketId).catch(() => []),
+      ]);
+      setInspectDetail(detail);
+      setInspectHistory(history);
+    } catch (err) {
+      setBannerErr(err instanceof ApiError ? err.message : "Could not load pass details.");
+      setInspectingTicketId(null);
+    } finally {
+      setLoadingInspect(false);
+    }
+  };
+
+  const handleOpenOnlineAccess = async (ticket: TicketItemDto, resolvedTitle: string) => {
+    const eventId = ticket.eventId || ticket.event?.id;
+    if (!eventId) {
+      setBannerErr("Online access link is not available for this ticket.");
+      return;
+    }
+    setBannerErr(null);
+    setBusyId(`online-${ticket.id}`);
+    try {
+      const access = await getEventOnlineAccess(eventId);
+      setOnlineModal({ title: resolvedTitle, access });
+    } catch (err) {
+      setBannerErr(
+        err instanceof ApiError ? err.message : "Could not fetch virtual event joining link."
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleOpenReceipt = async (reference: string) => {
+    setBannerErr(null);
+    setBusyId(`receipt-${reference}`);
+    try {
+      const receipt = await getOrderReceipt(reference);
+      setReceiptModal(receipt);
+    } catch (err) {
+      setBannerErr(err instanceof ApiError ? err.message : "Could not load order receipt.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCancelOrder = async (reference: string) => {
+    setBannerErr(null);
+    setBannerMsg(null);
+    setBusyId(`cancel-${reference}`);
+    try {
+      await cancelUnpaidOrder(reference);
+      setBannerMsg(`Order ${reference} has been cancelled and reserved tickets released.`);
+      await loadWallet();
+    } catch (err) {
+      setBannerErr(err instanceof ApiError ? err.message : "Could not cancel order.");
     } finally {
       setBusyId(null);
     }
@@ -185,7 +378,7 @@ export default function MyTicketsPage() {
           </div>
         ) : (
           <>
-            {/* Active Tickets */}
+            {/* Issued QR Passes */}
             <div className="space-y-4">
               <h2 className="text-base font-extrabold">Issued QR Passes ({tickets.length})</h2>
               {tickets.length === 0 ? (
@@ -200,6 +393,21 @@ export default function MyTicketsPage() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {tickets.map((t) => {
                     const tierLabel = t.tierName || t.ticketTypeName || "Standard Pass";
+                    const shortCode = t.code || t.id.slice(-8).toUpperCase();
+                    const qrValue = t.qrPayload || t.qrToken || t.code || t.id;
+                    const linkedOrder =
+                      orders.find((o) => o.reference === t.orderReference) ||
+                      (orders.length === 1 ? orders[0] : undefined);
+                    const resolvedTitle =
+                      t.eventTitle ||
+                      t.event?.title ||
+                      linkedOrder?.eventTitle ||
+                      "Slotty Verified Event";
+                    const resolvedVenue = t.venueName || t.event?.venueName;
+                    const hasOnlineAccess = Boolean(
+                      t.isOnline || t.event?.isOnline || t.eventId || t.event?.id
+                    );
+
                     return (
                       <div
                         key={t.id}
@@ -211,52 +419,72 @@ export default function MyTicketsPage() {
                               {t.status}
                             </span>
                             <span className="text-[11px] font-mono text-white/50">
-                              {t.code || t.id.slice(-8).toUpperCase()}
+                              {shortCode}
                             </span>
                           </div>
 
-                          <h3 className="text-lg font-extrabold">
-                            {t.eventTitle || "Slotty Verified Event"}
-                          </h3>
+                          <h3 className="text-lg font-extrabold">{resolvedTitle}</h3>
                           <p className="text-xs font-mono text-[#9ee04a]">{tierLabel}</p>
-                          {t.venueName && (
-                            <p className="text-xs text-white/60">{t.venueName}</p>
+                          {resolvedVenue && (
+                            <p className="text-xs text-white/60">{resolvedVenue}</p>
                           )}
 
-                          {t.qrPayload && (
-                            <div className="mt-2 rounded-xl border border-dashed border-white/20 bg-[#151515] p-3 flex items-center gap-2.5">
-                              <QrCode className="h-5 w-5 text-[#9ee04a] shrink-0" />
-                              <code className="text-[11px] font-mono text-white/80 break-all">
-                                {t.qrPayload}
-                              </code>
-                            </div>
-                          )}
+                          <TicketQrGraphic
+                            ticketId={t.id}
+                            value={qrValue}
+                            code={shortCode}
+                          />
                         </div>
 
-                        <div className="flex flex-wrap gap-2 border-t border-white/10 pt-3">
-                          <button
-                            type="button"
-                            disabled={busyId === `${t.id}-pdf`}
-                            onClick={() =>
-                              handleDownload(t.id, "pdf", t.code || t.id.slice(-6))
-                            }
-                            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#9ee04a] hover:bg-[#b2ee62] px-3 py-2 text-xs font-mono font-extrabold uppercase text-black"
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                            <span>PDF Pass</span>
-                          </button>
+                        <div className="space-y-2 border-t border-white/10 pt-3">
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              disabled={busyId === `${t.id}-pdf`}
+                              onClick={() => handleDownload(t.id, "pdf", shortCode)}
+                              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#9ee04a] hover:bg-[#b2ee62] px-3 py-2 text-xs font-mono font-extrabold uppercase text-black"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                              <span>
+                                {busyId === `${t.id}-pdf` ? "Downloading..." : "PDF Pass"}
+                              </span>
+                            </button>
 
-                          <button
-                            type="button"
-                            disabled={busyId === `${t.id}-ics`}
-                            onClick={() =>
-                              handleDownload(t.id, "ics", t.code || t.id.slice(-6))
-                            }
-                            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 hover:border-[#9ee04a] px-3 py-2 text-xs font-mono font-bold uppercase text-white"
-                          >
-                            <CalendarPlus className="h-3.5 w-3.5 text-[#9ee04a]" />
-                            <span>Calendar</span>
-                          </button>
+                            <button
+                              type="button"
+                              disabled={busyId === `${t.id}-ics`}
+                              onClick={() => handleDownload(t.id, "ics", shortCode)}
+                              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 hover:border-[#9ee04a] px-3 py-2 text-xs font-mono font-bold uppercase text-white"
+                            >
+                              <CalendarPlus className="h-3.5 w-3.5 text-[#9ee04a]" />
+                              <span>Calendar</span>
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenPassInspector(t.id)}
+                              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-[#151515] hover:border-white/30 px-3 py-1.5 text-[11px] font-mono font-bold uppercase text-white/80"
+                            >
+                              <History className="h-3.5 w-3.5 text-[#9ee04a]" />
+                              <span>Pass Details & Scans</span>
+                            </button>
+
+                            {hasOnlineAccess && (
+                              <button
+                                type="button"
+                                disabled={busyId === `online-${t.id}`}
+                                onClick={() => handleOpenOnlineAccess(t, resolvedTitle)}
+                                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-[#151515] hover:border-[#9ee04a] px-3 py-1.5 text-[11px] font-mono font-bold uppercase text-[#9ee04a]"
+                              >
+                                <Video className="h-3.5 w-3.5" />
+                                <span>
+                                  {busyId === `online-${t.id}` ? "Checking..." : "Online Link"}
+                                </span>
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
@@ -265,7 +493,7 @@ export default function MyTicketsPage() {
               )}
             </div>
 
-            {/* Order History & Refunds */}
+            {/* Order History & Receipts */}
             <div className="space-y-4">
               <h2 className="text-base font-extrabold">Order History ({orders.length})</h2>
               {orders.length === 0 ? (
@@ -292,21 +520,43 @@ export default function MyTicketsPage() {
                           </p>
                         </div>
 
-                        <div className="flex items-center gap-2.5">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-mono font-bold uppercase text-[#9ee04a]">
                             {ord.status}
                           </span>
 
+                          <button
+                            type="button"
+                            disabled={busyId === `receipt-${ord.reference}`}
+                            onClick={() => handleOpenReceipt(ord.reference)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 hover:border-[#9ee04a] px-3 py-1.5 text-xs font-mono font-bold uppercase text-white/85"
+                          >
+                            <Receipt className="h-3.5 w-3.5 text-[#9ee04a]" />
+                            <span>Receipt</span>
+                          </button>
+
                           {isPending && (
-                            <button
-                              type="button"
-                              disabled={busyId === `pay-${ord.reference}`}
-                              onClick={() => handleResumeOrderPayment(ord.reference)}
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-[#9ee04a] px-3 py-1.5 text-xs font-mono font-extrabold uppercase text-black"
-                            >
-                              <CreditCard className="h-3.5 w-3.5" />
-                              <span>Pay Now</span>
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                disabled={busyId === `pay-${ord.reference}`}
+                                onClick={() => handleResumeOrderPayment(ord.reference)}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-[#9ee04a] px-3 py-1.5 text-xs font-mono font-extrabold uppercase text-black"
+                              >
+                                <CreditCard className="h-3.5 w-3.5" />
+                                <span>Pay Now</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={busyId === `cancel-${ord.reference}`}
+                                onClick={() => handleCancelOrder(ord.reference)}
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 px-3 py-1.5 text-xs font-mono font-bold uppercase text-rose-300"
+                              >
+                                <XCircle className="h-3.5 w-3.5" />
+                                <span>Cancel</span>
+                              </button>
+                            </>
                           )}
 
                           {isPaid && (
@@ -326,10 +576,47 @@ export default function MyTicketsPage() {
                 </div>
               )}
             </div>
+
+            {/* Refund Requests Tracker */}
+            {refunds.length > 0 && (
+              <div className="space-y-4">
+                <h2 className="text-base font-extrabold">
+                  Refund Requests ({refunds.length})
+                </h2>
+                <div className="space-y-2.5">
+                  {refunds.map((rf) => (
+                    <div
+                      key={rf.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#0f0f0f] px-5 py-4"
+                    >
+                      <div className="space-y-1">
+                        <p className="text-xs font-mono text-white">
+                          Order: <span className="text-[#9ee04a]">{rf.orderReference}</span>
+                          {typeof rf.amountMinor === "number" && (
+                            <> • {formatNairaFromMinor(rf.amountMinor)}</>
+                          )}
+                        </p>
+                        {rf.reason && (
+                          <p className="text-xs text-white/65">Reason: {rf.reason}</p>
+                        )}
+                        {rf.adminNote && (
+                          <p className="text-xs font-mono text-amber-300">
+                            Admin Note: {rf.adminNote}
+                          </p>
+                        )}
+                      </div>
+                      <span className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-mono font-bold uppercase text-[#9ee04a]">
+                        {rf.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </>
         )}
 
-        {/* Refund Modal */}
+        {/* Refund Request Modal */}
         {refundRef && (
           <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
             <form
@@ -375,6 +662,215 @@ export default function MyTicketsPage() {
                 </button>
               </div>
             </form>
+          </div>
+        )}
+
+        {/* Pass Inspector & Scan History Modal */}
+        {inspectingTicketId && (
+          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="w-full max-w-lg rounded-2xl border border-white/20 bg-[#111111] p-6 space-y-4 max-h-[85vh] overflow-y-auto">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-extrabold">Cryptographic Pass Details</h3>
+                <button
+                  type="button"
+                  onClick={() => setInspectingTicketId(null)}
+                  className="rounded-lg p-1.5 text-white/60 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {loadingInspect ? (
+                <div className="py-8 flex items-center justify-center gap-2 text-xs font-mono text-white/60">
+                  <Loader2 className="h-4 w-4 animate-spin text-[#9ee04a]" />
+                  <span>Loading pass metadata & gate logs...</span>
+                </div>
+              ) : (
+                <>
+                  {inspectDetail && (
+                    <div className="rounded-xl border border-white/10 bg-[#171717] p-4 space-y-2 text-xs font-mono">
+                      <div className="flex justify-between">
+                        <span className="text-white/50">PASS ID</span>
+                        <span className="text-white">{inspectDetail.id}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-white/50">STATUS</span>
+                        <span className="text-[#9ee04a] font-bold">{inspectDetail.status}</span>
+                      </div>
+                      {inspectDetail.attendeeName && (
+                        <div className="flex justify-between">
+                          <span className="text-white/50">HOLDER</span>
+                          <span>{inspectDetail.attendeeName}</span>
+                        </div>
+                      )}
+                      {inspectDetail.orderReference && (
+                        <div className="flex justify-between">
+                          <span className="text-white/50">ORDER REF</span>
+                          <span>{inspectDetail.orderReference}</span>
+                        </div>
+                      )}
+                      {(inspectDetail.qrPayload || inspectDetail.qrToken) && (
+                        <div className="pt-2 border-t border-white/10">
+                          <span className="text-white/50 block mb-1">SIGNED PAYLOAD</span>
+                          <code className="block break-all text-[11px] text-white/80 bg-black/40 p-2 rounded-lg">
+                            {inspectDetail.qrPayload || inspectDetail.qrToken}
+                          </code>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-mono uppercase tracking-wider text-[#9ee04a]">
+                      Gate Scan History ({inspectHistory.length})
+                    </h4>
+                    {inspectHistory.length === 0 ? (
+                      <p className="text-xs text-white/55 rounded-xl border border-white/10 bg-[#171717] p-3">
+                        No gate scans recorded for this pass yet.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {inspectHistory.map((item, idx) => (
+                          <div
+                            key={item.id || idx}
+                            className="rounded-xl border border-white/10 bg-[#171717] p-3 text-xs font-mono flex items-center justify-between gap-2"
+                          >
+                            <div>
+                              <p className="text-white font-bold">
+                                {item.outcome || item.status || "SCANNED"}
+                              </p>
+                              <p className="text-[11px] text-white/55">
+                                {new Date(item.scannedAt).toLocaleString()}
+                                {item.gateName ? ` • ${item.gateName}` : ""}
+                              </p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Order Receipt Modal */}
+        {receiptModal && (
+          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="w-full max-w-md rounded-2xl border border-white/20 bg-[#111111] p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-extrabold">Order Receipt</h3>
+                <button
+                  type="button"
+                  onClick={() => setReceiptModal(null)}
+                  className="rounded-lg p-1.5 text-white/60 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-white/10 bg-[#171717] p-4 space-y-2 text-xs font-mono">
+                <div className="flex justify-between">
+                  <span className="text-white/50">REFERENCE</span>
+                  <span className="text-[#9ee04a] font-bold">{receiptModal.reference}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-white/50">STATUS</span>
+                  <span>{receiptModal.status}</span>
+                </div>
+                {receiptModal.eventTitle && (
+                  <div className="flex justify-between">
+                    <span className="text-white/50">EVENT</span>
+                    <span className="text-right">{receiptModal.eventTitle}</span>
+                  </div>
+                )}
+                {receiptModal.buyerEmail && (
+                  <div className="flex justify-between">
+                    <span className="text-white/50">BUYER</span>
+                    <span>{receiptModal.buyerEmail}</span>
+                  </div>
+                )}
+                {receiptModal.paidAt && (
+                  <div className="flex justify-between">
+                    <span className="text-white/50">PAID AT</span>
+                    <span>{new Date(receiptModal.paidAt).toLocaleString()}</span>
+                  </div>
+                )}
+
+                {receiptModal.items && receiptModal.items.length > 0 && (
+                  <div className="border-t border-white/10 pt-2 space-y-1.5">
+                    {receiptModal.items.map((line, i) => (
+                      <div key={i} className="flex justify-between text-white/80">
+                        <span>
+                          {line.quantity}x {line.tierName || line.ticketTypeName || "Ticket"}
+                        </span>
+                        <span>
+                          {formatNairaFromMinor(line.unitPriceMinor * line.quantity)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="border-t border-white/10 pt-2 flex justify-between text-sm font-extrabold text-white">
+                  <span>TOTAL PAID</span>
+                  <span className="text-[#9ee04a]">
+                    {formatNairaFromMinor(receiptModal.totalMinor || 0)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Virtual Event Online Access Modal */}
+        {onlineModal && (
+          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="w-full max-w-md rounded-2xl border border-white/20 bg-[#111111] p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-extrabold">Virtual Event Access</h3>
+                <button
+                  type="button"
+                  onClick={() => setOnlineModal(null)}
+                  className="rounded-lg p-1.5 text-white/60 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <p className="text-sm font-bold text-[#9ee04a]">{onlineModal.title}</p>
+
+              {onlineModal.access.passcode && (
+                <p className="text-xs font-mono text-white/80">
+                  Passcode: <strong>{onlineModal.access.passcode}</strong>
+                </p>
+              )}
+              {onlineModal.access.instructions && (
+                <p className="text-xs text-white/70">{onlineModal.access.instructions}</p>
+              )}
+
+              {onlineModal.access.joinUrl ||
+              onlineModal.access.meetingUrl ||
+              onlineModal.access.url ? (
+                <a
+                  href={
+                    onlineModal.access.joinUrl ||
+                    onlineModal.access.meetingUrl ||
+                    onlineModal.access.url
+                  }
+                  target="_blank"
+                  rel="noreferrer"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#9ee04a] hover:bg-[#b2ee62] px-4 py-2.5 text-xs font-mono font-extrabold uppercase text-black"
+                >
+                  <ExternalLink className="h-4 w-4" />
+                  <span>Join Stream Now</span>
+                </a>
+              ) : (
+                <p className="text-xs font-mono text-white/60">
+                  The host has not published the virtual meeting link yet. Check back closer to start time.
+                </p>
+              )}
+            </div>
           </div>
         )}
       </div>

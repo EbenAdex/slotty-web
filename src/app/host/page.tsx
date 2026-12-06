@@ -336,7 +336,7 @@ export default function HostEventBuilderPage() {
         );
       }
 
-      router.push("/dashboard");
+      router.push(`/host/events/${created.id}`);
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : "Failed to create event.");
     } finally {

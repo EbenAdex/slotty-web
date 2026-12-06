@@ -1,394 +1,871 @@
 "use client";
 
-import React, { useState } from "react";
-import { Sliders, ShieldAlert, History, CheckCircle2, Lock } from "lucide-react";
-import { useAdminConsole } from "@/components/admin/AdminContext";
-import { MockTag, StatusBadge, TicketCard } from "@/components/admin/TicketCard";
+import { useCallback, useEffect, useState } from "react";
+import {
+  Sliders,
+  Tag,
+  MapPin,
+  Image as ImageIcon,
+  Save,
+  Plus,
+  Trash2,
+  Loader2,
+  AlertCircle,
+  CheckCircle2,
+} from "lucide-react";
+import { ApiError } from "@/lib/api-client";
+import {
+  getAdminSettings,
+  patchAdminFeeSettings,
+  patchAdminPayoutSettings,
+  patchAdminHostLimitSettings,
+  patchAdminModerationSettings,
+  patchAdminRefundSettings,
+  patchAdminCheckoutSettings,
+  getAdminCategories,
+  createAdminCategory,
+  updateAdminCategory,
+  deleteAdminCategory,
+  getAdminCities,
+  createAdminCity,
+  updateAdminCity,
+  getAdminBanners,
+  createAdminBanner,
+  updateAdminBanner,
+  deleteAdminBanner,
+} from "@/lib/slotty-admin-api";
 
-interface PlatformFeePolicy {
-  buyerFeePercent: number;
-  buyerFeeFlatNaira: number;
-  hostCommissionPercent: number;
-  maxTicketsPerOrder: number;
-  checkoutHoldMinutes: number;
-  effectiveFrom: string;
-}
-
-interface PolicyChangeRecord {
+interface CategoryItem {
   id: string;
-  changedBy: string;
-  changedAt: string;
-  effectiveFrom: string;
-  summary: string;
-  beforeSnapshot: string;
-  afterSnapshot: string;
-  note: string;
+  name: string;
+  slug?: string;
+  isActive?: boolean;
 }
 
-const INITIAL_POLICY: PlatformFeePolicy = {
-  buyerFeePercent: 2.5,
-  buyerFeeFlatNaira: 100,
-  hostCommissionPercent: 0,
-  maxTicketsPerOrder: 10,
-  checkoutHoldMinutes: 10,
-  effectiveFrom: new Date().toISOString().slice(0, 16),
-};
+interface CityItem {
+  id: string;
+  name: string;
+  state?: string;
+  isActive?: boolean;
+}
 
-export default function AdminFeesAndSettingsPage() {
-  const {
-    adminName,
-    staffRole,
-    canAccessSection,
-    openActionModal,
-    recordAudit,
-    notifySuccess,
-  } = useAdminConsole();
+interface BannerItem {
+  id: string;
+  title: string;
+  subtitle?: string;
+  imageUrl: string;
+  ctaLabel?: string;
+  ctaUrl?: string;
+  isActive?: boolean;
+}
 
-  const [currentPolicy, setCurrentPolicy] = useState<PlatformFeePolicy>(INITIAL_POLICY);
-  const [draft, setDraft] = useState<PlatformFeePolicy>(INITIAL_POLICY);
-  const [history, setHistory] = useState<PolicyChangeRecord[]>([
-    {
-      id: "pol-init-1",
-      changedBy: "System Policy Engine",
-      changedAt: "2026-11-01T00:00:00Z",
-      effectiveFrom: "2026-11-01T00:00",
-      summary: "Model 3 Buyer-Paid Service Fee Baseline",
-      beforeSnapshot: "3.5% + ₦100 | Host Comm: 0% | Order Cap: 10 | Hold: 10m",
-      afterSnapshot: "2.5% + ₦100 | Host Comm: 0% | Order Cap: 10 | Hold: 10m",
-      note: "Free tickets (₦0) remain ₦0 service fee.",
-    },
-  ]);
-
-  if (!canAccessSection("fees")) {
-    return (
-      <TicketCard variant="dark" perforated={false}>
-        <div className="flex items-center gap-3 font-mono text-xs text-rose-300">
-          <Lock className="h-5 w-5 shrink-0" />
-          <span>
-            Role <strong>{staffRole}</strong> does not have permission to view or modify platform
-            fee settings.
-          </span>
-        </div>
-      </TicketCard>
-    );
+function toList<T>(res: unknown, key: string): T[] {
+  if (Array.isArray(res)) return res as T[];
+  if (res && typeof res === "object") {
+    const obj = res as Record<string, unknown>;
+    if (Array.isArray(obj.items)) return obj.items as T[];
+    if (Array.isArray(obj[key])) return obj[key] as T[];
   }
+  return [];
+}
 
-  const formatSnapshot = (p: PlatformFeePolicy) =>
-    `${p.buyerFeePercent}% + ₦${p.buyerFeeFlatNaira} | Host Comm: ${p.hostCommissionPercent}% | Order Cap: ${p.maxTicketsPerOrder} | Hold: ${p.checkoutHoldMinutes}m`;
+export default function AdminPlatformSettingsAndCmsPage() {
+  const [tab, setTab] = useState<"policies" | "categories" | "cities" | "banners">(
+    "policies"
+  );
+  const [loading, setLoading] = useState(true);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [bannerMsg, setBannerMsg] = useState<string | null>(null);
+  const [bannerErr, setBannerErr] = useState<string | null>(null);
 
-  const hasChanges =
-    draft.buyerFeePercent !== currentPolicy.buyerFeePercent ||
-    draft.buyerFeeFlatNaira !== currentPolicy.buyerFeeFlatNaira ||
-    draft.hostCommissionPercent !== currentPolicy.hostCommissionPercent ||
-    draft.maxTicketsPerOrder !== currentPolicy.maxTicketsPerOrder ||
-    draft.checkoutHoldMinutes !== currentPolicy.checkoutHoldMinutes ||
-    draft.effectiveFrom !== currentPolicy.effectiveFrom;
+  // Policy states
+  const [feePercent, setFeePercent] = useState("3.5");
+  const [feeFlatNaira, setFeeFlatNaira] = useState("100");
+  const [feeBearer, setFeeBearer] = useState("BUYER");
+  const [chargeFreeEvents, setChargeFreeEvents] = useState(false);
 
-  const handleSavePolicy = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!hasChanges) return;
+  const [payoutHoldHours, setPayoutHoldHours] = useState("24");
+  const [allowEarlyPayout, setAllowEarlyPayout] = useState(false);
 
-    const beforeStr = formatSnapshot(currentPolicy);
-    const afterStr = formatSnapshot(draft);
+  const [unverifiedCap, setUnverifiedCap] = useState("200");
+  const [verifiedCap, setVerifiedCap] = useState("5000");
 
-    openActionModal({
-      title: "Confirm Fee & Checkout Policy Update",
-      description: `Effective From: ${draft.effectiveFrom.replace(
-        "T",
-        " "
-      )} • Old: [${beforeStr}] → New: [${afterStr}]`,
-      confirmLabel: "Apply Policy Change",
-      tone: "danger",
-      requireNote: true,
-      noteLabel: "Reason for Fee / Limit Change (Logged)",
-      requireRiskConfirmation: true,
-      riskConfirmationText:
-        "I confirm these fee percentages, order caps, and effective-from timestamps are accurate for Paystack split calculations.",
-      onConfirm: async (note) => {
-        const applied: PlatformFeePolicy = { ...draft };
-        setCurrentPolicy(applied);
+  const [requirePrePublishReview, setRequirePrePublishReview] = useState(true);
 
-        const entry: PolicyChangeRecord = {
-          id: `pol-${Date.now()}`,
-          changedBy: adminName,
-          changedAt: new Date().toISOString(),
-          effectiveFrom: applied.effectiveFrom,
-          summary: "Platform Fee & Checkout Settings Updated",
-          beforeSnapshot: beforeStr,
-          afterSnapshot: afterStr,
-          note,
-        };
-        setHistory((prev) => [entry, ...prev]);
+  const [largeRefundThresholdNaira, setLargeRefundThresholdNaira] = useState("100000");
 
-        recordAudit({
-          action: "PLATFORM_FEE_POLICY_UPDATED",
-          entityType: "PLATFORM_CONFIG",
-          entityId: "fees-checkout",
-          entityLabel: `Effective ${applied.effectiveFrom.replace("T", " ")}`,
-          beforeValue: beforeStr,
-          afterValue: afterStr,
-          note,
-        });
+  const [maxTicketsPerOrder, setMaxTicketsPerOrder] = useState("10");
+  const [reservationTtlMinutes, setReservationTtlMinutes] = useState("15");
 
-        notifySuccess(
-          `Fee & checkout policy saved (effective ${applied.effectiveFrom.replace(
-            "T",
-            " "
-          )} — awaiting backend platform-config endpoint).`
+  // CMS states
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [newCatName, setNewCatName] = useState("");
+
+  const [cities, setCities] = useState<CityItem[]>([]);
+  const [newCityName, setNewCityName] = useState("");
+  const [newCityState, setNewCityState] = useState("");
+
+  const [banners, setBanners] = useState<BannerItem[]>([]);
+  const [newBannerTitle, setNewBannerTitle] = useState("");
+  const [newBannerSubtitle, setNewBannerSubtitle] = useState("");
+  const [newBannerImage, setNewBannerImage] = useState("");
+  const [newBannerCtaLabel, setNewBannerCtaLabel] = useState("Explore Events");
+  const [newBannerCtaUrl, setNewBannerCtaUrl] = useState("/events");
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [settingsRes, catsRes, citiesRes, bannersRes] = await Promise.all([
+        getAdminSettings().catch(() => ({} as Record<string, unknown>)),
+        getAdminCategories().catch(() => []),
+        getAdminCities().catch(() => []),
+        getAdminBanners().catch(() => []),
+      ]);
+
+      const s = settingsRes as Record<string, Record<string, unknown>>;
+      if (s?.fees) {
+        if (s.fees.percentage !== undefined) setFeePercent(String(s.fees.percentage));
+        if (s.fees.flatMinor !== undefined)
+          setFeeFlatNaira(String(Number(s.fees.flatMinor) / 100));
+        if (typeof s.fees.whoPays === "string") setFeeBearer(s.fees.whoPays);
+        if (typeof s.fees.freeEventsCharged === "boolean")
+          setChargeFreeEvents(s.fees.freeEventsCharged);
+      }
+      if (s?.payouts) {
+        if (s.payouts.holdHours !== undefined)
+          setPayoutHoldHours(String(s.payouts.holdHours));
+        if (typeof s.payouts.earlyPayoutEnabled === "boolean")
+          setAllowEarlyPayout(s.payouts.earlyPayoutEnabled);
+      }
+      if (s?.hostLimits) {
+        if (s.hostLimits.unverifiedMaxCapacity !== undefined)
+          setUnverifiedCap(String(s.hostLimits.unverifiedMaxCapacity));
+        if (s.hostLimits.verifiedMaxCapacity !== undefined)
+          setVerifiedCap(String(s.hostLimits.verifiedMaxCapacity));
+      }
+      if (s?.moderation && typeof s.moderation.reviewBeforePublish === "boolean") {
+        setRequirePrePublishReview(s.moderation.reviewBeforePublish);
+      }
+      if (s?.refunds && s.refunds.secondApprovalThresholdMinor !== undefined) {
+        setLargeRefundThresholdNaira(
+          String(Number(s.refunds.secondApprovalThresholdMinor) / 100)
         );
-      },
-    });
+      }
+      if (s?.checkout) {
+        if (s.checkout.maxTicketsPerOrder !== undefined)
+          setMaxTicketsPerOrder(String(s.checkout.maxTicketsPerOrder));
+        if (s.checkout.reservationMinutes !== undefined)
+          setReservationTtlMinutes(String(s.checkout.reservationMinutes));
+      }
+
+      setCategories(toList<CategoryItem>(catsRes, "categories"));
+      setCities(toList<CityItem>(citiesRes, "cities"));
+      setBanners(toList<BannerItem>(bannersRes, "banners"));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  const runAction = async (key: string, fn: () => Promise<unknown>, okMsg: string) => {
+    setBannerErr(null);
+    setBannerMsg(null);
+    setBusyKey(key);
+    try {
+      await fn();
+      setBannerMsg(okMsg);
+      await loadAll();
+    } catch (err) {
+      setBannerErr(err instanceof ApiError ? err.message : "Operation failed.");
+    } finally {
+      setBusyKey(null);
+    }
   };
 
-  // Live Example Calculation for a ₦10,000 ticket
-  const sampleTicketNaira = 10000;
-  const sampleBuyerFee =
-    Math.round(sampleTicketNaira * (draft.buyerFeePercent / 100)) + draft.buyerFeeFlatNaira;
-  const sampleHostNet =
-    sampleTicketNaira - Math.round(sampleTicketNaira * (draft.hostCommissionPercent / 100));
-
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="font-mono text-xs uppercase tracking-widest text-[#9ee04a]">
-            Monetization &amp; Checkout Guardrails
-          </p>
-          <div className="mt-1 flex flex-wrap items-center gap-2.5">
-            <h1 className="font-mono text-2xl font-black uppercase">Fees &amp; Settings</h1>
-            <MockTag label="Platform Config Endpoint Needed" />
-          </div>
-        </div>
+    <div className="space-y-6 text-white">
+      <div>
+        <p className="text-xs font-mono uppercase tracking-wider text-[#9ee04a]">
+          Platform Configuration & Catalog CMS
+        </p>
+        <h1 className="text-2xl font-black tracking-tight mt-0.5">
+          Fees, Policies & Discovery CMS
+        </h1>
       </div>
 
-      {/* Active Policy Paper Ticket */}
-      <TicketCard variant="paper">
-        <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
-          <div>
-            <p className="font-mono text-[11px] font-bold uppercase text-black/70">
-              Active Buyer Service Fee (Model 3)
-            </p>
-            <p className="mt-1 font-mono text-2xl font-black text-black">
-              {currentPolicy.buyerFeePercent}% + ₦{currentPolicy.buyerFeeFlatNaira} / paid order
-            </p>
-            <p className="mt-1 font-mono text-xs text-black/75">
-              Free tickets (₦0) incur ₦0 fee • Effective from:{" "}
-              <strong>{currentPolicy.effectiveFrom.replace("T", " ")}</strong>
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-black/20 bg-black/5 p-3 font-mono text-xs text-black">
-            <p className="font-bold uppercase">₦10,000 Ticket Preview (Draft)</p>
-            <p className="mt-1">Buyer Pays: ₦{(sampleTicketNaira + sampleBuyerFee).toLocaleString()}</p>
-            <p>Host Receives: ₦{sampleHostNet.toLocaleString()}</p>
-          </div>
+      {bannerErr && (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs font-mono text-rose-300 flex items-center gap-2">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{bannerErr}</span>
         </div>
-      </TicketCard>
-
-      {/* Edit Form */}
-      <form
-        onSubmit={handleSavePolicy}
-        className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 space-y-5"
-      >
-        <div className="flex items-center gap-2 border-b border-dashed border-white/15 pb-3 font-mono text-xs font-extrabold uppercase text-[#9ee04a]">
-          <Sliders className="h-4 w-4" />
-          <span>Modify Platform Fee Schedule &amp; Checkout Limits</span>
+      )}
+      {bannerMsg && (
+        <div className="rounded-xl border border-[#9ee04a]/40 bg-[#9ee04a]/10 p-3.5 text-xs font-mono text-[#9ee04a] flex items-center gap-2">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{bannerMsg}</span>
         </div>
+      )}
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 font-mono">
-          <div>
-            <label
-              htmlFor="fee-buyer-percent"
-              className="mb-1.5 block text-xs font-bold uppercase text-white/80"
-            >
-              Buyer Service Fee (%)
-            </label>
-            <input
-              id="fee-buyer-percent"
-              type="number"
-              step="0.1"
-              min={0}
-              max={25}
-              required
-              value={draft.buyerFeePercent}
-              onChange={(e) =>
-                setDraft((prev) => ({ ...prev, buyerFeePercent: Number(e.target.value) }))
-              }
-              className="min-h-[44px] w-full rounded-xl border border-white/20 bg-[#161616] px-3.5 text-base text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9ee04a]"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="fee-buyer-flat"
-              className="mb-1.5 block text-xs font-bold uppercase text-white/80"
-            >
-              Buyer Flat Fee (₦)
-            </label>
-            <input
-              id="fee-buyer-flat"
-              type="number"
-              step="10"
-              min={0}
-              required
-              value={draft.buyerFeeFlatNaira}
-              onChange={(e) =>
-                setDraft((prev) => ({ ...prev, buyerFeeFlatNaira: Number(e.target.value) }))
-              }
-              className="min-h-[44px] w-full rounded-xl border border-white/20 bg-[#161616] px-3.5 text-base text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9ee04a]"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="fee-host-comm"
-              className="mb-1.5 block text-xs font-bold uppercase text-white/80"
-            >
-              Host Commission (%)
-            </label>
-            <input
-              id="fee-host-comm"
-              type="number"
-              step="0.1"
-              min={0}
-              max={30}
-              required
-              value={draft.hostCommissionPercent}
-              onChange={(e) =>
-                setDraft((prev) => ({ ...prev, hostCommissionPercent: Number(e.target.value) }))
-              }
-              className="min-h-[44px] w-full rounded-xl border border-white/20 bg-[#161616] px-3.5 text-base text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9ee04a]"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="fee-order-limit"
-              className="mb-1.5 block text-xs font-bold uppercase text-white/80"
-            >
-              Max Tickets Per Order
-            </label>
-            <input
-              id="fee-order-limit"
-              type="number"
-              min={1}
-              max={100}
-              required
-              value={draft.maxTicketsPerOrder}
-              onChange={(e) =>
-                setDraft((prev) => ({ ...prev, maxTicketsPerOrder: Number(e.target.value) }))
-              }
-              className="min-h-[44px] w-full rounded-xl border border-white/20 bg-[#161616] px-3.5 text-base text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9ee04a]"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="fee-hold-minutes"
-              className="mb-1.5 block text-xs font-bold uppercase text-white/80"
-            >
-              Checkout Hold Time (Minutes)
-            </label>
-            <input
-              id="fee-hold-minutes"
-              type="number"
-              min={3}
-              max={60}
-              required
-              value={draft.checkoutHoldMinutes}
-              onChange={(e) =>
-                setDraft((prev) => ({ ...prev, checkoutHoldMinutes: Number(e.target.value) }))
-              }
-              className="min-h-[44px] w-full rounded-xl border border-white/20 bg-[#161616] px-3.5 text-base text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9ee04a]"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="fee-effective-from"
-              className="mb-1.5 block text-xs font-bold uppercase text-white/80"
-            >
-              Effective From Date &amp; Time
-            </label>
-            <input
-              id="fee-effective-from"
-              type="datetime-local"
-              required
-              value={draft.effectiveFrom}
-              onChange={(e) =>
-                setDraft((prev) => ({ ...prev, effectiveFrom: e.target.value }))
-              }
-              className="min-h-[44px] w-full rounded-xl border border-white/20 bg-[#161616] px-3.5 text-base text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9ee04a]"
-            />
-          </div>
-        </div>
-
-        {/* Before / After Diff Preview */}
-        {hasChanges && (
-          <div className="rounded-xl border border-amber-400/40 bg-amber-400/10 p-4 font-mono text-xs space-y-1.5">
-            <p className="font-bold uppercase text-amber-300">
-              <ShieldAlert className="mr-1.5 inline h-4 w-4" />
-              Pending Diff Preview
-            </p>
-            <p className="text-white/70">Before: {formatSnapshot(currentPolicy)}</p>
-            <p className="text-[#9ee04a]">After: {formatSnapshot(draft)}</p>
-            <p className="text-white/75">
-              Effective From: <strong>{draft.effectiveFrom.replace("T", " ")}</strong>
-            </p>
-          </div>
-        )}
-
-        <div className="flex flex-wrap justify-end gap-2">
-          {hasChanges && (
+      {/* Navigation Tabs */}
+      <div className="flex flex-wrap gap-2 border-b border-white/10 pb-3">
+        {(
+          [
+            { key: "policies", label: "Platform Policies", icon: Sliders },
+            { key: "categories", label: `Categories (${categories.length})`, icon: Tag },
+            { key: "cities", label: `Cities (${cities.length})`, icon: MapPin },
+            { key: "banners", label: `Homepage Banners (${banners.length})`, icon: ImageIcon },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          return (
             <button
+              key={item.key}
               type="button"
-              onClick={() => setDraft(currentPolicy)}
-              className="min-h-[44px] rounded-xl border border-white/20 px-4 py-2 font-mono text-xs font-bold uppercase text-white/80 hover:bg-white/10"
+              onClick={() => setTab(item.key)}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-mono font-bold uppercase ${
+                tab === item.key
+                  ? "bg-[#9ee04a] text-black"
+                  : "border border-white/10 bg-[#0f0f0f] text-white/70 hover:text-white"
+              }`}
             >
-              Reset Draft
+              <Icon className="h-3.5 w-3.5" />
+              <span>{item.label}</span>
             </button>
-          )}
-          <button
-            type="submit"
-            disabled={!hasChanges}
-            className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#9ee04a] px-5 py-2.5 font-mono text-xs font-extrabold uppercase text-black hover:bg-[#b2ee62] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <CheckCircle2 className="h-4 w-4" />
-            <span>Review &amp; Save Policy</span>
-          </button>
-        </div>
-      </form>
+          );
+        })}
+      </div>
 
-      {/* Change Log History */}
-      <section className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 space-y-4">
-        <div className="flex items-center gap-2 font-mono text-xs font-extrabold uppercase text-white">
-          <History className="h-4 w-4 text-[#9ee04a]" />
-          <span>Fee &amp; Policy Change History ({history.length})</span>
+      {loading ? (
+        <div className="py-14 flex items-center justify-center gap-2 text-xs font-mono text-white/60">
+          <Loader2 className="h-5 w-5 animate-spin text-[#9ee04a]" />
+          <span>Loading platform configuration...</span>
         </div>
+      ) : (
+        <>
+          {/* TAB 1: PLATFORM POLICIES */}
+          {tab === "policies" && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {/* Fee Structure */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  runAction(
+                    "fees",
+                    () =>
+                      patchAdminFeeSettings({
+                        percentage: Number(feePercent),
+                        flatMinor: Math.round(Number(feeFlatNaira) * 100),
+                        whoPays: feeBearer,
+                        freeEventsCharged: chargeFreeEvents,
+                      }),
+                    "Platform fee settings saved."
+                  );
+                }}
+                className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 space-y-3"
+              >
+                <h2 className="text-sm font-extrabold font-mono uppercase text-[#9ee04a]">
+                  1. Ticket Fee Rules
+                </h2>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-mono text-white/65 mb-1">
+                      Platform %
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={feePercent}
+                      onChange={(e) => setFeePercent(e.target.value)}
+                      className="w-full rounded-xl border border-white/15 bg-[#171717] p-2.5 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-mono text-white/65 mb-1">
+                      Flat Fee (₦)
+                    </label>
+                    <input
+                      type="number"
+                      value={feeFlatNaira}
+                      onChange={(e) => setFeeFlatNaira(e.target.value)}
+                      className="w-full rounded-xl border border-white/15 bg-[#171717] p-2.5 text-xs text-white"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-mono text-white/65 mb-1">
+                    Fee Bearer
+                  </label>
+                  <select
+                    value={feeBearer}
+                    onChange={(e) => setFeeBearer(e.target.value)}
+                    className="w-full rounded-xl border border-white/15 bg-[#171717] p-2.5 text-xs font-mono text-white"
+                  >
+                    <option value="BUYER">BUYER (Added at Checkout)</option>
+                    <option value="HOST">HOST (Deducted from Settlement)</option>
+                    <option value="SPLIT">SPLIT (50/50)</option>
+                  </select>
+                </div>
+                <label className="flex items-center gap-2 text-xs font-mono text-white/75">
+                  <input
+                    type="checkbox"
+                    checked={chargeFreeEvents}
+                    onChange={(e) => setChargeFreeEvents(e.target.checked)}
+                    className="accent-[#9ee04a]"
+                  />
+                  <span>Apply flat fee on free tickets</span>
+                </label>
+                <button
+                  type="submit"
+                  disabled={busyKey === "fees"}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#9ee04a] px-4 py-2 text-xs font-mono font-extrabold uppercase text-black"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>Save Fee Rules</span>
+                </button>
+              </form>
 
-        <div className="space-y-3">
-          {history.map((item) => (
-            <div
-              key={item.id}
-              className="rounded-xl border border-white/10 bg-[#151515] p-4 font-mono text-xs space-y-1.5"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <strong className="text-white">{item.summary}</strong>
-                <StatusBadge
-                  status={`Effective: ${item.effectiveFrom.replace("T", " ")}`}
-                  tone="success"
-                />
+              {/* Payout Schedule */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  runAction(
+                    "payouts",
+                    () =>
+                      patchAdminPayoutSettings({
+                        holdHours: Number(payoutHoldHours),
+                        earlyPayoutEnabled: allowEarlyPayout,
+                      }),
+                    "Escrow payout policy saved."
+                  );
+                }}
+                className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 space-y-3"
+              >
+                <h2 className="text-sm font-extrabold font-mono uppercase text-[#9ee04a]">
+                  2. Escrow & Payout Schedule
+                </h2>
+                <div>
+                  <label className="block text-[11px] font-mono text-white/65 mb-1">
+                    Post-Event Hold Window (Hours)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={payoutHoldHours}
+                    onChange={(e) => setPayoutHoldHours(e.target.value)}
+                    className="w-full rounded-xl border border-white/15 bg-[#171717] p-2.5 text-xs text-white"
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-xs font-mono text-white/75">
+                  <input
+                    type="checkbox"
+                    checked={allowEarlyPayout}
+                    onChange={(e) => setAllowEarlyPayout(e.target.checked)}
+                    className="accent-[#9ee04a]"
+                  />
+                  <span>Enable early payouts for verified hosts</span>
+                </label>
+                <button
+                  type="submit"
+                  disabled={busyKey === "payouts"}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#9ee04a] px-4 py-2 text-xs font-mono font-extrabold uppercase text-black"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>Save Payout Policy</span>
+                </button>
+              </form>
+
+              {/* Default Host Capacity Caps */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  runAction(
+                    "host-limits",
+                    () =>
+                      patchAdminHostLimitSettings({
+                        unverifiedMaxCapacity: Number(unverifiedCap),
+                        verifiedMaxCapacity: Number(verifiedCap),
+                      }),
+                    "Default host capacity limits updated."
+                  );
+                }}
+                className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 space-y-3"
+              >
+                <h2 className="text-sm font-extrabold font-mono uppercase text-[#9ee04a]">
+                  3. Default Host Capacity Caps
+                </h2>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-mono text-white/65 mb-1">
+                      Unverified Host Cap
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={unverifiedCap}
+                      onChange={(e) => setUnverifiedCap(e.target.value)}
+                      className="w-full rounded-xl border border-white/15 bg-[#171717] p-2.5 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-mono text-white/65 mb-1">
+                      Verified Host Cap
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={verifiedCap}
+                      onChange={(e) => setVerifiedCap(e.target.value)}
+                      className="w-full rounded-xl border border-white/15 bg-[#171717] p-2.5 text-xs text-white"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={busyKey === "host-limits"}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#9ee04a] px-4 py-2 text-xs font-mono font-extrabold uppercase text-black"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>Save Host Caps</span>
+                </button>
+              </form>
+
+              {/* Moderation & Large Refund Threshold */}
+              <div className="space-y-5">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    runAction(
+                      "moderation",
+                      () =>
+                        patchAdminModerationSettings({
+                          reviewBeforePublish: requirePrePublishReview,
+                        }),
+                      "Event moderation policy saved."
+                    );
+                  }}
+                  className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 space-y-3"
+                >
+                  <h2 className="text-sm font-extrabold font-mono uppercase text-[#9ee04a]">
+                    4. Event Publishing Moderation
+                  </h2>
+                  <label className="flex items-center gap-2 text-xs font-mono text-white/80">
+                    <input
+                      type="checkbox"
+                      checked={requirePrePublishReview}
+                      onChange={(e) => setRequirePrePublishReview(e.target.checked)}
+                      className="accent-[#9ee04a]"
+                    />
+                    <span>Require admin approval before events go live</span>
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={busyKey === "moderation"}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#9ee04a] px-4 py-2 text-xs font-mono font-extrabold uppercase text-black"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    <span>Save Moderation Policy</span>
+                  </button>
+                </form>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    runAction(
+                      "refunds",
+                      () =>
+                        patchAdminRefundSettings({
+                          secondApprovalThresholdMinor: Math.round(
+                            Number(largeRefundThresholdNaira) * 100
+                          ),
+                        }),
+                      "Large refund second-approval threshold saved."
+                    );
+                  }}
+                  className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 space-y-3"
+                >
+                  <h2 className="text-sm font-extrabold font-mono uppercase text-[#9ee04a]">
+                    5. Large Refund Second-Approval Threshold
+                  </h2>
+                  <div>
+                    <label className="block text-[11px] font-mono text-white/65 mb-1">
+                      Threshold Amount (₦)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={largeRefundThresholdNaira}
+                      onChange={(e) => setLargeRefundThresholdNaira(e.target.value)}
+                      className="w-full rounded-xl border border-white/15 bg-[#171717] p-2.5 text-xs text-white"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={busyKey === "refunds"}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#9ee04a] px-4 py-2 text-xs font-mono font-extrabold uppercase text-black"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    <span>Save Refund Threshold</span>
+                  </button>
+                </form>
               </div>
-              <p className="text-white/60">Old: {item.beforeSnapshot}</p>
-              <p className="text-[#9ee04a]">New: {item.afterSnapshot}</p>
-              <p className="text-[11px] text-white/50">
-                By {item.changedBy} on {new Date(item.changedAt).toLocaleString()} • Note:{" "}
-                {item.note}
-              </p>
+
+              {/* Checkout Anti-Hoarding */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  runAction(
+                    "checkout",
+                    () =>
+                      patchAdminCheckoutSettings({
+                        maxTicketsPerOrder: Number(maxTicketsPerOrder),
+                        reservationMinutes: Number(reservationTtlMinutes),
+                      }),
+                    "Checkout anti-hoarding limits saved."
+                  );
+                }}
+                className="lg:col-span-2 rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 space-y-3"
+              >
+                <h2 className="text-sm font-extrabold font-mono uppercase text-[#9ee04a]">
+                  6. Checkout Anti-Hoarding Limits
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-mono text-white/65 mb-1">
+                      Max Tickets Per Order
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={maxTicketsPerOrder}
+                      onChange={(e) => setMaxTicketsPerOrder(e.target.value)}
+                      className="w-full rounded-xl border border-white/15 bg-[#171717] p-2.5 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-mono text-white/65 mb-1">
+                      Inventory Lock TTL (Minutes)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={reservationTtlMinutes}
+                      onChange={(e) => setReservationTtlMinutes(e.target.value)}
+                      className="w-full rounded-xl border border-white/15 bg-[#171717] p-2.5 text-xs text-white"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={busyKey === "checkout"}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#9ee04a] px-4 py-2 text-xs font-mono font-extrabold uppercase text-black"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>Save Checkout Limits</span>
+                </button>
+              </form>
             </div>
-          ))}
-        </div>
-      </section>
+          )}
+
+          {/* TAB 2: CATEGORIES CMS */}
+          {tab === "categories" && (
+            <div className="space-y-5">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!newCatName.trim()) return;
+                  runAction(
+                    "create-cat",
+                    async () => {
+                      await createAdminCategory({ name: newCatName.trim() });
+                      setNewCatName("");
+                    },
+                    "Category added."
+                  );
+                }}
+                className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 flex flex-wrap gap-3"
+              >
+                <input
+                  type="text"
+                  required
+                  value={newCatName}
+                  onChange={(e) => setNewCatName(e.target.value)}
+                  placeholder="New category name (e.g. Afrobeats & Concerts)"
+                  className="flex-1 min-w-[220px] rounded-xl border border-white/15 bg-[#171717] px-3.5 py-2 text-xs text-white"
+                />
+                <button
+                  type="submit"
+                  disabled={busyKey === "create-cat"}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#9ee04a] px-4 py-2 text-xs font-mono font-extrabold uppercase text-black"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add Category</span>
+                </button>
+              </form>
+
+              <div className="rounded-2xl border border-white/15 bg-[#0f0f0f] divide-y divide-white/10">
+                {categories.map((cat) => (
+                  <div
+                    key={cat.id}
+                    className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 text-xs font-mono"
+                  >
+                    <div>
+                      <span className="font-bold text-white">{cat.name}</span>{" "}
+                      <span className="text-white/50">
+                        ({cat.isActive === false ? "INACTIVE" : "ACTIVE"})
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runAction(
+                            `toggle-cat-${cat.id}`,
+                            () =>
+                              updateAdminCategory(cat.id, {
+                                isActive: cat.isActive === false,
+                              }),
+                            "Category status updated."
+                          )
+                        }
+                        className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-[11px] font-bold uppercase text-white"
+                      >
+                        {cat.isActive === false ? "Activate" : "Deactivate"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runAction(
+                            `del-cat-${cat.id}`,
+                            () => deleteAdminCategory(cat.id),
+                            "Category removed/deactivated."
+                          )
+                        }
+                        className="rounded-lg border border-rose-500/35 bg-rose-500/10 p-1.5 text-rose-300"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: CITIES CMS */}
+          {tab === "cities" && (
+            <div className="space-y-5">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!newCityName.trim()) return;
+                  runAction(
+                    "create-city",
+                    async () => {
+                      await createAdminCity({
+                        name: newCityName.trim(),
+                        state: newCityState.trim() || undefined,
+                        isActive: true,
+                      });
+                      setNewCityName("");
+                      setNewCityState("");
+                    },
+                    "City added."
+                  );
+                }}
+                className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 flex flex-wrap gap-3"
+              >
+                <input
+                  type="text"
+                  required
+                  value={newCityName}
+                  onChange={(e) => setNewCityName(e.target.value)}
+                  placeholder="City name (e.g. Lagos)"
+                  className="flex-1 min-w-[180px] rounded-xl border border-white/15 bg-[#171717] px-3.5 py-2 text-xs text-white"
+                />
+                <input
+                  type="text"
+                  value={newCityState}
+                  onChange={(e) => setNewCityState(e.target.value)}
+                  placeholder="State / Region (optional)"
+                  className="flex-1 min-w-[180px] rounded-xl border border-white/15 bg-[#171717] px-3.5 py-2 text-xs text-white"
+                />
+                <button
+                  type="submit"
+                  disabled={busyKey === "create-city"}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#9ee04a] px-4 py-2 text-xs font-mono font-extrabold uppercase text-black"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add City</span>
+                </button>
+              </form>
+
+              <div className="rounded-2xl border border-white/15 bg-[#0f0f0f] divide-y divide-white/10">
+                {cities.map((c) => (
+                  <div
+                    key={c.id}
+                    className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 text-xs font-mono"
+                  >
+                    <div>
+                      <span className="font-bold text-white">{c.name}</span>
+                      {c.state && <span className="text-white/55"> • {c.state}</span>}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        runAction(
+                          `toggle-city-${c.id}`,
+                          () =>
+                            updateAdminCity(c.id, {
+                              isActive: c.isActive === false,
+                            }),
+                          "City updated."
+                        )
+                      }
+                      className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-[11px] font-bold uppercase text-white"
+                    >
+                      {c.isActive === false ? "Enable" : "Disable"}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 4: HOMEPAGE BANNERS CMS */}
+          {tab === "banners" && (
+            <div className="space-y-5">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!newBannerTitle.trim() || !newBannerImage.trim()) return;
+                  runAction(
+                    "create-banner",
+                    async () => {
+                      await createAdminBanner({
+                        title: newBannerTitle.trim(),
+                        subtitle: newBannerSubtitle.trim() || undefined,
+                        imageUrl: newBannerImage.trim(),
+                        ctaLabel: newBannerCtaLabel.trim() || undefined,
+                        ctaUrl: newBannerCtaUrl.trim() || undefined,
+                        isActive: true,
+                      });
+                      setNewBannerTitle("");
+                      setNewBannerSubtitle("");
+                      setNewBannerImage("");
+                    },
+                    "Homepage banner published."
+                  );
+                }}
+                className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 space-y-3"
+              >
+                <h2 className="text-sm font-extrabold font-mono uppercase text-[#9ee04a]">
+                  Create Homepage Hero Banner
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input
+                    type="text"
+                    required
+                    value={newBannerTitle}
+                    onChange={(e) => setNewBannerTitle(e.target.value)}
+                    placeholder="Banner Headline *"
+                    className="rounded-xl border border-white/15 bg-[#171717] p-2.5 text-xs text-white"
+                  />
+                  <input
+                    type="url"
+                    required
+                    value={newBannerImage}
+                    onChange={(e) => setNewBannerImage(e.target.value)}
+                    placeholder="Background Image URL *"
+                    className="rounded-xl border border-white/15 bg-[#171717] p-2.5 text-xs text-white"
+                  />
+                  <input
+                    type="text"
+                    value={newBannerSubtitle}
+                    onChange={(e) => setNewBannerSubtitle(e.target.value)}
+                    placeholder="Subtitle (optional)"
+                    className="rounded-xl border border-white/15 bg-[#171717] p-2.5 text-xs text-white"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={newBannerCtaLabel}
+                      onChange={(e) => setNewBannerCtaLabel(e.target.value)}
+                      placeholder="CTA Label"
+                      className="rounded-xl border border-white/15 bg-[#171717] p-2.5 text-xs text-white"
+                    />
+                    <input
+                      type="text"
+                      value={newBannerCtaUrl}
+                      onChange={(e) => setNewBannerCtaUrl(e.target.value)}
+                      placeholder="CTA Path (/events)"
+                      className="rounded-xl border border-white/15 bg-[#171717] p-2.5 text-xs text-white"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={busyKey === "create-banner"}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#9ee04a] px-4 py-2 text-xs font-mono font-extrabold uppercase text-black"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Publish Banner</span>
+                </button>
+              </form>
+
+              <div className="rounded-2xl border border-white/15 bg-[#0f0f0f] divide-y divide-white/10">
+                {banners.map((b) => (
+                  <div
+                    key={b.id}
+                    className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 text-xs font-mono"
+                  >
+                    <div>
+                      <p className="font-bold text-white">{b.title}</p>
+                      <p className="text-[11px] text-white/55">
+                        {b.ctaUrl || "No link"} •{" "}
+                        {b.isActive === false ? "HIDDEN" : "ACTIVE"}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runAction(
+                            `toggle-banner-${b.id}`,
+                            () =>
+                              updateAdminBanner(b.id, {
+                                isActive: b.isActive === false,
+                              }),
+                            "Banner visibility updated."
+                          )
+                        }
+                        className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-[11px] font-bold uppercase text-white"
+                      >
+                        {b.isActive === false ? "Show" : "Hide"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runAction(
+                            `del-banner-${b.id}`,
+                            () => deleteAdminBanner(b.id),
+                            "Banner deleted."
+                          )
+                        }
+                        className="rounded-lg border border-rose-500/35 bg-rose-500/10 p-1.5 text-rose-300"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }

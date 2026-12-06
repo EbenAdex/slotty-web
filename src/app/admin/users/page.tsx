@@ -1,501 +1,513 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
-  Users,
+  Search,
+  Download,
+  UserCheck,
+  UserX,
   Eye,
-  Ban,
+  Edit3,
+  Loader2,
+  AlertCircle,
   CheckCircle2,
-  Ticket,
-  ShoppingBag,
-  ShieldAlert,
+  X,
 } from "lucide-react";
+import { ApiError } from "@/lib/api-client";
+import {
+  searchAdminUsers,
+  exportAdminUsersCsv,
+  getAdminUserDetail,
+  suspendAdminUser,
+  reactivateAdminUser,
+  updateAdminUserName,
+} from "@/lib/slotty-admin-api";
 import { formatNairaFromMinor } from "@/types/api";
-import { useAdminConsole } from "@/components/admin/AdminContext";
-import { maskEmail, maskPhone } from "@/components/admin/admin-types";
-import { DetailDrawer } from "@/components/admin/AdminModals";
-import { MockTag, StatusBadge, TicketCard } from "@/components/admin/TicketCard";
 
-type JoinSource = "DIRECT_SIGNUP" | "TICKET_PURCHASE" | "HOST_SIGNUP";
-
-interface AdminUserRecord {
+interface AdminUserItem {
   id: string;
-  fullName: string;
-  email: string;
-  phone: string;
-  joinSource: JoinSource;
-  status: "ACTIVE" | "SUSPENDED";
-  joinedAt: string;
-  ticketsCount: number;
-  ordersCount: number;
-  totalSpentMinor: number;
-  recentOrders: Array<{
+  email?: string;
+  phone?: string;
+  fullName?: string;
+  name?: string;
+  role?: string;
+  roles?: string[];
+  status?: string;
+  isSuspended?: boolean;
+  createdAt?: string;
+}
+
+interface AdminUserDetail extends AdminUserItem {
+  orders?: Array<{
     reference: string;
-    eventTitle: string;
-    amountMinor: number;
     status: string;
-    date: string;
+    totalMinor: number;
+    eventTitle?: string;
+    createdAt?: string;
+  }>;
+  recentActivity?: Array<{
+    action?: string;
+    createdAt?: string;
+    ipAddress?: string;
   }>;
 }
 
-const SIMULATED_USERS: AdminUserRecord[] = [
-  {
-    id: "usr-101",
-    fullName: "Chidinma Okafor",
-    email: "chidinma.okafor@example.ng",
-    phone: "+2348031122334",
-    joinSource: "TICKET_PURCHASE",
-    status: "ACTIVE",
-    joinedAt: "2026-11-18T14:20:00Z",
-    ticketsCount: 4,
-    ordersCount: 2,
-    totalSpentMinor: 1850000,
-    recentOrders: [
-      {
-        reference: "SLT-ORD-9921",
-        eventTitle: "Lagos Alté Night Live",
-        amountMinor: 1200000,
-        status: "PAID",
-        date: "2026-11-28",
-      },
-      {
-        reference: "SLT-ORD-9810",
-        eventTitle: "Mainland Comedy Jam",
-        amountMinor: 650000,
-        status: "PAID",
-        date: "2026-11-18",
-      },
-    ],
-  },
-  {
-    id: "usr-102",
-    fullName: "Tunde Bakare",
-    email: "tunde.bakare@eventsng.com",
-    phone: "+2348095544332",
-    joinSource: "HOST_SIGNUP",
-    status: "ACTIVE",
-    joinedAt: "2026-11-10T09:15:00Z",
-    ticketsCount: 1,
-    ordersCount: 1,
-    totalSpentMinor: 500000,
-    recentOrders: [
-      {
-        reference: "SLT-ORD-9402",
-        eventTitle: "Tech Founders Mixer",
-        amountMinor: 500000,
-        status: "PAID",
-        date: "2026-11-12",
-      },
-    ],
-  },
-  {
-    id: "usr-103",
-    fullName: "Zainab Musa",
-    email: "zainab.musa@abujamail.ng",
-    phone: "+2347069988776",
-    joinSource: "DIRECT_SIGNUP",
-    status: "SUSPENDED",
-    joinedAt: "2026-10-29T18:45:00Z",
-    ticketsCount: 2,
-    ordersCount: 2,
-    totalSpentMinor: 900000,
-    recentOrders: [
-      {
-        reference: "SLT-ORD-9115",
-        eventTitle: "Abuja Rooftop Sessions",
-        amountMinor: 900000,
-        status: "DISPUTED",
-        date: "2026-11-02",
-      },
-    ],
-  },
-];
-
-const JOIN_SOURCE_LABELS: Record<JoinSource, string> = {
-  DIRECT_SIGNUP: "Sign-Up",
-  TICKET_PURCHASE: "Ticket Purchase",
-  HOST_SIGNUP: "Host Sign-Up",
-};
+function toList<T>(res: unknown): T[] {
+  if (Array.isArray(res)) return res as T[];
+  if (res && typeof res === "object") {
+    const obj = res as Record<string, unknown>;
+    if (Array.isArray(obj.items)) return obj.items as T[];
+    if (Array.isArray(obj.users)) return obj.users as T[];
+  }
+  return [];
+}
 
 export default function AdminUsersPage() {
-  const {
-    searchQuery,
-    loadingData,
-    openActionModal,
-    recordAudit,
-    notifySuccess,
-  } = useAdminConsole();
+  const [users, setUsers] = useState<AdminUserItem[]>([]);
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [bannerMsg, setBannerMsg] = useState<string | null>(null);
+  const [bannerErr, setBannerErr] = useState<string | null>(null);
 
-  const [users, setUsers] = useState<AdminUserRecord[]>(SIMULATED_USERS);
-  const [localSearch, setLocalSearch] = useState("");
-  const [sourceFilter, setSourceFilter] = useState<string>("ALL");
-  const [statusFilter, setStatusFilter] = useState<string>("ALL");
-  const [selectedUser, setSelectedUser] = useState<AdminUserRecord | null>(null);
+  // User Detail Modal
+  const [selectedUser, setSelectedUser] = useState<AdminUserDetail | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
 
-  const filteredUsers = useMemo(() => {
-    const q = (localSearch || searchQuery).trim().toLowerCase();
-    return users.filter((u) => {
-      if (sourceFilter !== "ALL" && u.joinSource !== sourceFilter) return false;
-      if (statusFilter !== "ALL" && u.status !== statusFilter) return false;
-      if (!q) return true;
-      return (
-        u.fullName.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        u.id.toLowerCase().includes(q)
-      );
-    });
-  }, [users, localSearch, searchQuery, sourceFilter, statusFilter]);
+  // Suspend Modal
+  const [suspendTarget, setSuspendTarget] = useState<AdminUserItem | null>(null);
+  const [suspendReason, setSuspendReason] = useState("");
 
-  const handleInspectFullProfile = (user: AdminUserRecord) => {
-    // NDPA 2023 compliance: every unmasked PII profile view is written to the immutable audit log
-    recordAudit({
-      action: "USER_FULL_PROFILE_OPENED",
-      entityType: "USER",
-      entityId: user.id,
-      entityLabel: `${user.fullName} (${maskEmail(user.email)})`,
-      beforeValue: "Masked List View",
-      afterValue: "Full Profile Viewed",
-      note: "Admin opened full user profile, unmasked contact details, and order history",
-    });
-    setSelectedUser(user);
+  // NDPR Name Correction Modal
+  const [renameTarget, setRenameTarget] = useState<AdminUserItem | null>(null);
+  const [correctedName, setCorrectedName] = useState("");
+
+  const loadUsers = useCallback(async () => {
+    setLoading(true);
+    setBannerErr(null);
+    try {
+      const res = await searchAdminUsers({
+        q: query.trim() || undefined,
+        status: statusFilter || undefined,
+      });
+      setUsers(toList<AdminUserItem>(res));
+    } catch (err) {
+      setBannerErr(err instanceof ApiError ? err.message : "Failed to load users.");
+    } finally {
+      setLoading(false);
+    }
+  }, [query, statusFilter]);
+
+  useEffect(() => {
+    loadUsers();
+  }, [loadUsers]);
+
+  const handleInspectUser = async (userId: string) => {
+    setBannerErr(null);
+    setLoadingDetail(true);
+    setSelectedUser({ id: userId });
+    try {
+      const detail = await getAdminUserDetail(userId);
+      setSelectedUser((detail as AdminUserDetail) || { id: userId });
+    } catch (err) {
+      setBannerErr(err instanceof ApiError ? err.message : "Could not load user profile.");
+      setSelectedUser(null);
+    } finally {
+      setLoadingDetail(false);
+    }
   };
 
-  const handleToggleSuspend = (user: AdminUserRecord) => {
-    const isSuspended = user.status === "SUSPENDED";
-    const nextStatus: "ACTIVE" | "SUSPENDED" = isSuspended ? "ACTIVE" : "SUSPENDED";
+  const handleExportCsv = async () => {
+    setBannerErr(null);
+    setBusyKey("export");
+    try {
+      await exportAdminUsersCsv();
+      setBannerMsg("User directory CSV downloaded (audit-logged).");
+    } catch (err) {
+      setBannerErr(err instanceof Error ? err.message : "CSV export failed.");
+    } finally {
+      setBusyKey(null);
+    }
+  };
 
-    openActionModal({
-      title: `${isSuspended ? "Reactivate" : "Suspend"} User Account • ${maskEmail(user.email)}`,
-      description: isSuspended
-        ? "Restores sign-in, ticket wallet access, and checkout privileges."
-        : "Suspending blocks login and new ticket purchases for this user account.",
-      confirmLabel: isSuspended ? "Reactivate Account" : "Suspend Account",
-      tone: isSuspended ? "approve" : "danger",
-      requireNote: true,
-      requireRiskConfirmation: !isSuspended,
-      riskConfirmationText: `Confirm account suspension for ${user.fullName} (${maskEmail(
-        user.email
-      )}).`,
-      onConfirm: async (note) => {
-        setUsers((prev) =>
-          prev.map((item) => (item.id === user.id ? { ...item, status: nextStatus } : item))
-        );
-        if (selectedUser?.id === user.id) {
-          setSelectedUser({ ...user, status: nextStatus });
-        }
-        recordAudit({
-          action: isSuspended ? "USER_REACTIVATED" : "USER_SUSPENDED",
-          entityType: "USER",
-          entityId: user.id,
-          entityLabel: `${user.fullName} (${maskEmail(user.email)})`,
-          beforeValue: user.status,
-          afterValue: nextStatus,
-          note,
-        });
-        notifySuccess(
-          `User ${maskEmail(user.email)} is now ${nextStatus} (awaiting backend admin-users endpoint).`
-        );
-      },
-    });
+  const handleConfirmSuspend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!suspendTarget || !suspendReason.trim()) return;
+    setBannerErr(null);
+    setBusyKey(`suspend-${suspendTarget.id}`);
+    try {
+      await suspendAdminUser(suspendTarget.id, suspendReason.trim());
+      setBannerMsg(`Account ${suspendTarget.email || suspendTarget.id} suspended.`);
+      setSuspendTarget(null);
+      setSuspendReason("");
+      await loadUsers();
+    } catch (err) {
+      setBannerErr(err instanceof ApiError ? err.message : "Suspension failed.");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleReactivate = async (user: AdminUserItem) => {
+    setBannerErr(null);
+    setBusyKey(`reactivate-${user.id}`);
+    try {
+      await reactivateAdminUser(user.id);
+      setBannerMsg(`Account ${user.email || user.id} reactivated.`);
+      await loadUsers();
+    } catch (err) {
+      setBannerErr(err instanceof ApiError ? err.message : "Reactivation failed.");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleConfirmRename = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renameTarget || !correctedName.trim()) return;
+    setBannerErr(null);
+    setBusyKey(`rename-${renameTarget.id}`);
+    try {
+      await updateAdminUserName(renameTarget.id, correctedName.trim());
+      setBannerMsg("User legal name updated.");
+      setRenameTarget(null);
+      setCorrectedName("");
+      await loadUsers();
+    } catch (err) {
+      setBannerErr(err instanceof ApiError ? err.message : "Name update failed.");
+    } finally {
+      setBusyKey(null);
+    }
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="space-y-6 text-white">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="font-mono text-xs uppercase tracking-widest text-[#9ee04a]">
-            Attendee &amp; Account Directory
+          <p className="text-xs font-mono uppercase tracking-wider text-[#9ee04a]">
+            Identity & Account Governance
           </p>
-          <div className="mt-1 flex flex-wrap items-center gap-2.5">
-            <h1 className="font-mono text-2xl font-black uppercase">
-              Users ({filteredUsers.length})
-            </h1>
-            <MockTag label="Admin Users Endpoint Needed" />
-          </div>
+          <h1 className="text-2xl font-black tracking-tight mt-0.5">Users Directory</h1>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 font-mono text-xs">
-          {["ALL", "DIRECT_SIGNUP", "TICKET_PURCHASE", "HOST_SIGNUP"].map((src) => (
-            <button
-              key={src}
-              type="button"
-              onClick={() => setSourceFilter(src)}
-              className={`min-h-[44px] rounded-xl px-3 py-2 font-bold uppercase transition-colors ${
-                sourceFilter === src
-                  ? "bg-[#9ee04a] text-black"
-                  : "border border-white/15 bg-white/5 text-white/75 hover:text-white"
-              }`}
-            >
-              {src === "ALL" ? "All Sources" : JOIN_SOURCE_LABELS[src as JoinSource]}
-            </button>
-          ))}
-        </div>
+        <button
+          type="button"
+          disabled={busyKey === "export"}
+          onClick={handleExportCsv}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[#9ee04a] hover:bg-[#b2ee62] px-4 py-2 text-xs font-mono font-extrabold uppercase text-black"
+        >
+          <Download className="h-3.5 w-3.5" />
+          <span>{busyKey === "export" ? "Exporting..." : "Export Users CSV"}</span>
+        </button>
       </div>
 
-      {/* Filter Bar */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-white/15 bg-[#0f0f0f] p-4 sm:flex-row sm:items-center">
-        <div className="flex-1">
-          <label htmlFor="admin-users-search" className="sr-only">
-            Search users by name, email, or user ID
-          </label>
+      {bannerErr && (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs font-mono text-rose-300 flex items-center gap-2">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{bannerErr}</span>
+        </div>
+      )}
+      {bannerMsg && (
+        <div className="rounded-xl border border-[#9ee04a]/40 bg-[#9ee04a]/10 p-3.5 text-xs font-mono text-[#9ee04a] flex items-center gap-2">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{bannerMsg}</span>
+        </div>
+      )}
+
+      {/* Search & Filter */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          loadUsers();
+        }}
+        className="flex flex-wrap gap-3 rounded-2xl border border-white/15 bg-[#0f0f0f] p-4"
+      >
+        <div className="relative flex-1 min-w-[220px]">
+          <Search className="h-3.5 w-3.5 text-white/40 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
-            id="admin-users-search"
-            type="search"
-            value={localSearch}
-            onChange={(e) => setLocalSearch(e.target.value)}
-            placeholder="Search by name, email, or user ID..."
-            className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#161616] px-3.5 text-base text-white placeholder:text-white/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9ee04a]"
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search by name, email, phone, or user ID..."
+            className="w-full rounded-xl border border-white/15 bg-[#171717] pl-9 pr-3 py-2 text-xs text-white focus:border-[#9ee04a] focus:outline-none"
           />
         </div>
 
-        <div className="flex items-center gap-2 font-mono text-xs">
-          <label htmlFor="admin-users-status" className="text-white/60">
-            Status:
-          </label>
-          <select
-            id="admin-users-status"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="min-h-[44px] rounded-xl border border-white/15 bg-[#161616] px-3 text-base text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9ee04a]"
-          >
-            <option value="ALL">All Statuses</option>
-            <option value="ACTIVE">Active</option>
-            <option value="SUSPENDED">Suspended</option>
-          </select>
-        </div>
-      </div>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="rounded-xl border border-white/15 bg-[#171717] px-3 py-2 text-xs font-mono text-white"
+        >
+          <option value="">All Statuses</option>
+          <option value="ACTIVE">ACTIVE</option>
+          <option value="SUSPENDED">SUSPENDED</option>
+        </select>
 
-      {/* Privacy Notice */}
-      <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 font-mono text-xs text-amber-200">
-        <ShieldAlert className="h-4 w-4 shrink-0" />
-        <span>
-          Emails and phone numbers are masked by default. Opening a full profile records an
-          NDPA audit trail entry.
-        </span>
-      </div>
+        <button
+          type="submit"
+          className="rounded-xl bg-[#9ee04a] px-4 py-2 text-xs font-mono font-extrabold uppercase text-black"
+        >
+          Search
+        </button>
+      </form>
 
-      {/* Desktop Table & Mobile Stacked Cards */}
-      {loadingData && users.length === 0 ? (
-        <TicketCard variant="dark" perforated={false}>
-          <p className="font-mono text-xs text-white/60">Loading user directory...</p>
-        </TicketCard>
-      ) : filteredUsers.length === 0 ? (
-        <TicketCard variant="dark" perforated={false}>
-          <p className="font-mono text-xs text-white/60">No user accounts match your search.</p>
-        </TicketCard>
-      ) : (
-        <>
-          {/* Desktop Table */}
-          <div className="hidden overflow-x-auto rounded-2xl border border-white/15 bg-[#0f0f0f] md:block">
-            <table className="w-full text-left font-mono text-xs">
-              <thead>
-                <tr className="border-b border-white/15 text-[11px] uppercase text-white/55">
-                  <th scope="col" className="px-4 py-3.5">
-                    User &amp; Masked Contact
-                  </th>
-                  <th scope="col" className="px-4 py-3.5">
-                    Joined Via
-                  </th>
-                  <th scope="col" className="px-4 py-3.5">
-                    Tickets / Orders
-                  </th>
-                  <th scope="col" className="px-4 py-3.5">
-                    Status
-                  </th>
-                  <th scope="col" className="px-4 py-3.5 text-right">
-                    Actions
-                  </th>
+      {/* Users Table */}
+      <div className="rounded-2xl border border-white/15 bg-[#0f0f0f] overflow-hidden">
+        {loading ? (
+          <div className="py-14 flex items-center justify-center gap-2 text-xs font-mono text-white/60">
+            <Loader2 className="h-5 w-5 animate-spin text-[#9ee04a]" />
+            <span>Loading user accounts...</span>
+          </div>
+        ) : users.length === 0 ? (
+          <p className="py-10 text-center text-xs font-mono text-white/55">
+            No user accounts matched your search.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs font-mono">
+              <thead className="border-b border-white/10 bg-[#141414] text-white/55 uppercase">
+                <tr>
+                  <th className="py-3 px-4">User</th>
+                  <th className="py-3 px-4">Role</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/10">
-                {filteredUsers.map((u) => (
-                  <tr key={u.id} className="hover:bg-white/[0.03]">
-                    <td className="px-4 py-3.5">
-                      <p className="font-bold text-white">{u.fullName}</p>
-                      <p className="text-[11px] text-white/60">
-                        {maskEmail(u.email)} • {maskPhone(u.phone)}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <StatusBadge status={JOIN_SOURCE_LABELS[u.joinSource]} tone="neutral" />
-                    </td>
-                    <td className="px-4 py-3.5 text-white/80">
-                      {u.ticketsCount} tickets / {u.ordersCount} orders
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <StatusBadge status={u.status} />
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <div className="flex justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleInspectFullProfile(u)}
-                          className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/5 px-3 py-2 font-bold uppercase text-white hover:border-[#9ee04a] hover:text-[#9ee04a]"
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                          <span>Full Profile</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleSuspend(u)}
-                          className={`min-h-[44px] inline-flex items-center gap-1.5 rounded-xl px-3 py-2 font-bold uppercase ${
-                            u.status === "SUSPENDED"
-                              ? "bg-[#9ee04a] text-black"
-                              : "border border-rose-500/40 bg-rose-500/10 text-rose-300"
+                {users.map((u) => {
+                  const displayName = u.fullName || u.name || "Unnamed User";
+                  const suspended =
+                    Boolean(u.isSuspended) ||
+                    (u.status || "").toUpperCase() === "SUSPENDED";
+                  return (
+                    <tr key={u.id}>
+                      <td className="py-3.5 px-4">
+                        <div className="font-bold text-white">{displayName}</div>
+                        <div className="text-[11px] text-white/55">
+                          {u.email || u.phone || u.id}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 text-white/75">
+                        {u.roles?.join(", ") || u.role || "ATTENDEE"}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                            suspended
+                              ? "border border-rose-500/40 bg-rose-500/15 text-rose-300"
+                              : "border border-[#9ee04a]/40 bg-[#9ee04a]/15 text-[#9ee04a]"
                           }`}
                         >
-                          {u.status === "SUSPENDED" ? (
-                            <>
-                              <CheckCircle2 className="h-3.5 w-3.5" />
+                          {suspended ? "SUSPENDED" : u.status || "ACTIVE"}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleInspectUser(u.id)}
+                            title="Inspect Profile & Orders"
+                            className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 hover:border-[#9ee04a] px-2.5 py-1.5 text-[11px] font-bold uppercase text-white"
+                          >
+                            <Eye className="h-3.5 w-3.5 text-[#9ee04a]" />
+                            <span>Inspect</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRenameTarget(u);
+                              setCorrectedName(displayName);
+                            }}
+                            title="Correct Name (NDPR)"
+                            className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 hover:border-white/35 px-2.5 py-1.5 text-[11px] font-bold uppercase text-white/80"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                            <span>Name</span>
+                          </button>
+
+                          {suspended ? (
+                            <button
+                              type="button"
+                              disabled={busyKey === `reactivate-${u.id}`}
+                              onClick={() => handleReactivate(u)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#9ee04a]/40 bg-[#9ee04a]/15 px-2.5 py-1.5 text-[11px] font-bold uppercase text-[#9ee04a]"
+                            >
+                              <UserCheck className="h-3.5 w-3.5" />
                               <span>Reactivate</span>
-                            </>
+                            </button>
                           ) : (
-                            <>
-                              <Ban className="h-3.5 w-3.5" />
+                            <button
+                              type="button"
+                              onClick={() => setSuspendTarget(u)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-bold uppercase text-rose-300"
+                            >
+                              <UserX className="h-3.5 w-3.5" />
                               <span>Suspend</span>
-                            </>
+                            </button>
                           )}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
+        )}
+      </div>
 
-          {/* Mobile Stacked Cards */}
-          <div className="space-y-3 md:hidden">
-            {filteredUsers.map((u) => (
-              <TicketCard key={u.id} variant="dark">
-                <div className="space-y-3 font-mono text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <StatusBadge status={u.status} />
-                    <StatusBadge status={JOIN_SOURCE_LABELS[u.joinSource]} tone="neutral" />
+      {/* User Profile & Order History Modal */}
+      {selectedUser && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-xl rounded-2xl border border-white/20 bg-[#111111] p-6 space-y-4 max-h-[85vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold">Audit-Logged User Profile</h3>
+              <button
+                type="button"
+                onClick={() => setSelectedUser(null)}
+                className="rounded-lg p-1.5 text-white/60 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {loadingDetail ? (
+              <div className="py-8 flex items-center justify-center gap-2 text-xs font-mono text-white/60">
+                <Loader2 className="h-4 w-4 animate-spin text-[#9ee04a]" />
+                <span>Loading order history & activity...</span>
+              </div>
+            ) : (
+              <>
+                <div className="rounded-xl border border-white/10 bg-[#171717] p-4 space-y-1.5 text-xs font-mono">
+                  <div className="flex justify-between">
+                    <span className="text-white/50">USER ID</span>
+                    <span>{selectedUser.id}</span>
                   </div>
-                  <div>
-                    <h2 className="text-sm font-extrabold text-white">{u.fullName}</h2>
-                    <p className="text-[11px] text-white/60">
-                      {maskEmail(u.email)} • {maskPhone(u.phone)}
-                    </p>
+                  <div className="flex justify-between">
+                    <span className="text-white/50">NAME</span>
+                    <span className="font-bold">
+                      {selectedUser.fullName || selectedUser.name || "—"}
+                    </span>
                   </div>
-                  <p className="text-[11px] text-white/75">
-                    {u.ticketsCount} tickets • {u.ordersCount} orders (
-                    {formatNairaFromMinor(u.totalSpentMinor)})
-                  </p>
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => handleInspectFullProfile(u)}
-                      className="min-h-[44px] flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/5 px-3 py-2 font-bold uppercase text-white"
-                    >
-                      <Eye className="h-4 w-4" />
-                      <span>Full Profile</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleSuspend(u)}
-                      className={`min-h-[44px] flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 font-bold uppercase ${
-                        u.status === "SUSPENDED"
-                          ? "bg-[#9ee04a] text-black"
-                          : "border border-rose-500/40 bg-rose-500/10 text-rose-300"
-                      }`}
-                    >
-                      <span>{u.status === "SUSPENDED" ? "Reactivate" : "Suspend"}</span>
-                    </button>
+                  <div className="flex justify-between">
+                    <span className="text-white/50">EMAIL</span>
+                    <span>{selectedUser.email || "—"}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-white/50">PHONE</span>
+                    <span>{selectedUser.phone || "—"}</span>
                   </div>
                 </div>
-              </TicketCard>
-            ))}
+
+                <div className="space-y-2">
+                  <h4 className="text-xs font-mono uppercase text-[#9ee04a]">
+                    Order History ({selectedUser.orders?.length || 0})
+                  </h4>
+                  {!selectedUser.orders || selectedUser.orders.length === 0 ? (
+                    <p className="text-xs text-white/50">No orders on record.</p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {selectedUser.orders.map((ord) => (
+                        <div
+                          key={ord.reference}
+                          className="rounded-lg border border-white/10 bg-[#171717] px-3 py-2 flex justify-between text-xs font-mono"
+                        >
+                          <span>
+                            {ord.reference} • {ord.eventTitle || "Order"}
+                          </span>
+                          <span className="text-[#9ee04a]">
+                            {formatNairaFromMinor(ord.totalMinor || 0)} ({ord.status})
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
           </div>
-        </>
+        </div>
       )}
 
-      {/* Full Profile Detail Side Drawer (Audit Logged on Open) */}
-      <DetailDrawer
-        open={Boolean(selectedUser)}
-        title={selectedUser?.fullName || "User Profile"}
-        subtitle="Audit-Logged Full Account View"
-        onClose={() => setSelectedUser(null)}
-      >
-        {selectedUser && (
-          <div className="space-y-5 font-mono text-xs">
-            <div className="rounded-xl border border-white/15 bg-[#141414] p-4 space-y-2">
-              <div className="flex justify-between">
-                <span className="text-white/50">User ID</span>
-                <span className="text-white">{selectedUser.id}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-white/50">Full Email</span>
-                <strong className="text-[#9ee04a]">{selectedUser.email}</strong>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-white/50">Phone Number</span>
-                <span className="text-white">{selectedUser.phone}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-white/50">Acquisition Source</span>
-                <span>{JOIN_SOURCE_LABELS[selectedUser.joinSource]}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-white/50">Account Status</span>
-                <StatusBadge status={selectedUser.status} />
-              </div>
+      {/* Suspend Account Modal */}
+      {suspendTarget && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleConfirmSuspend}
+            className="w-full max-w-md rounded-2xl border border-rose-500/35 bg-[#111111] p-6 space-y-4"
+          >
+            <h3 className="text-lg font-extrabold text-rose-300">Suspend Account</h3>
+            <p className="text-xs text-white/70">
+              Suspending{" "}
+              <strong className="text-white">
+                {suspendTarget.email || suspendTarget.id}
+              </strong>{" "}
+              immediately revokes all active login sessions.
+            </p>
+            <textarea
+              rows={3}
+              required
+              value={suspendReason}
+              onChange={(e) => setSuspendReason(e.target.value)}
+              placeholder="Audit reason for suspension..."
+              className="w-full rounded-xl border border-white/15 bg-[#181818] p-3 text-sm text-white"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setSuspendTarget(null)}
+                className="rounded-xl border border-white/15 px-4 py-2 text-xs font-mono uppercase text-white/70"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busyKey === `suspend-${suspendTarget.id}`}
+                className="rounded-xl bg-rose-500 px-4 py-2 text-xs font-mono font-extrabold uppercase text-white"
+              >
+                Confirm Suspend
+              </button>
             </div>
+          </form>
+        </div>
+      )}
 
-            <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-xl border border-white/15 bg-[#141414] p-3.5">
-                <div className="flex items-center gap-1.5 text-white/55">
-                  <Ticket className="h-3.5 w-3.5 text-[#9ee04a]" />
-                  <span>Tickets Owned</span>
-                </div>
-                <p className="mt-1 text-xl font-black text-white">{selectedUser.ticketsCount}</p>
-              </div>
-              <div className="rounded-xl border border-white/15 bg-[#141414] p-3.5">
-                <div className="flex items-center gap-1.5 text-white/55">
-                  <ShoppingBag className="h-3.5 w-3.5 text-[#9ee04a]" />
-                  <span>Total Orders</span>
-                </div>
-                <p className="mt-1 text-xl font-black text-white">{selectedUser.ordersCount}</p>
-              </div>
+      {/* NDPR Name Correction Modal */}
+      {renameTarget && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleConfirmRename}
+            className="w-full max-w-md rounded-2xl border border-white/20 bg-[#111111] p-6 space-y-4"
+          >
+            <h3 className="text-lg font-extrabold">Correct User Name (NDPR)</h3>
+            <input
+              type="text"
+              required
+              value={correctedName}
+              onChange={(e) => setCorrectedName(e.target.value)}
+              className="w-full rounded-xl border border-white/15 bg-[#181818] p-3 text-sm text-white"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRenameTarget(null)}
+                className="rounded-xl border border-white/15 px-4 py-2 text-xs font-mono uppercase text-white/70"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busyKey === `rename-${renameTarget.id}`}
+                className="rounded-xl bg-[#9ee04a] px-4 py-2 text-xs font-mono font-extrabold uppercase text-black"
+              >
+                Save Name
+              </button>
             </div>
-
-            <div className="space-y-2">
-              <p className="font-bold uppercase text-[#9ee04a]">Order &amp; Ticket History</p>
-              {selectedUser.recentOrders.map((ord) => (
-                <div
-                  key={ord.reference}
-                  className="rounded-xl border border-white/10 bg-[#151515] p-3.5 space-y-1"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-white">{ord.reference}</span>
-                    <StatusBadge status={ord.status} />
-                  </div>
-                  <p className="text-white/75">{ord.eventTitle}</p>
-                  <p className="text-[11px] text-white/55">
-                    {formatNairaFromMinor(ord.amountMinor)} • {ord.date}
-                  </p>
-                </div>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => handleToggleSuspend(selectedUser)}
-              className={`min-h-[44px] w-full rounded-xl py-3 font-extrabold uppercase ${
-                selectedUser.status === "SUSPENDED"
-                  ? "bg-[#9ee04a] text-black"
-                  : "bg-rose-600 text-white"
-              }`}
-            >
-              <Users className="mr-1.5 inline h-4 w-4" />
-              {selectedUser.status === "SUSPENDED"
-                ? "Reactivate User Account"
-                : "Suspend User Account"}
-            </button>
-          </div>
-        )}
-      </DetailDrawer>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

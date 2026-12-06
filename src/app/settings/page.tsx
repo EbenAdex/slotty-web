@@ -14,6 +14,7 @@ import { apiRequest, ApiError } from "@/lib/api-client";
 import { downloadProtectedFile } from "@/lib/download-file";
 import { PhoneVerificationCard } from "@/components/auth/PhoneVerificationCard";
 import { HostBankGuard } from "@/components/host/HostBankGuard";
+import { ActiveSessionsPanel } from "@/components/ActiveSessionsPanel";
 
 interface SocialsPayload {
   instagram?: string | null;
@@ -350,6 +351,9 @@ export default function SettingsPage() {
 
         {/* 2. Phone Verification */}
         <PhoneVerificationCard />
+
+        {/* 2a. Active Logged-In Devices */}
+        <ActiveSessionsPanel />
 
         {/* 3. Host Profile & Direct Settlement Bank (if onboarded) */}
         {hasHostProfile && (

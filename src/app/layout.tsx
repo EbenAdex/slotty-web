@@ -6,8 +6,7 @@ import { ReactQueryProvider } from "@/components/shared/ReactQueryProvider";
 import { MSWProvider } from "@/components/shared/MSWProvider";
 import { Header } from "@/components/shared/Header";
 import { Footer } from "@/components/shared/Footer";
-
-import { NDPACookieBanner } from "@/components/shared/NDPACookieBanner";
+import { TelemetryAndConsent } from "@/components/TelemetryAndConsent";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -30,7 +29,7 @@ export default function RootLayout({
               <Header />
               <main className="flex-1">{children}</main>
               <Footer />
-              <NDPACookieBanner />
+              <TelemetryAndConsent />
             </AuthProvider>
           </ReactQueryProvider>
         </MSWProvider>

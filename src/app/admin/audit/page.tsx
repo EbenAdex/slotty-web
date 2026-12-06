@@ -1,247 +1,192 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
-import { ScrollText, Lock, Download } from "lucide-react";
-import { useAdminConsole } from "@/components/admin/AdminContext";
-import { StatusBadge, TicketCard } from "@/components/admin/TicketCard";
+import { useCallback, useEffect, useState } from "react";
+import {
+  ShieldCheck,
+  RefreshCw,
+  Loader2,
+  AlertCircle,
+  CheckCircle2,
+} from "lucide-react";
+import { ApiError } from "@/lib/api-client";
+import { getAdminAuditLogs, verifyAdminAuditLogs } from "@/lib/slotty-admin-api";
 
-export default function AdminAuditLogPage() {
-  const { auditLogs, searchQuery } = useAdminConsole();
+interface AuditLogEntry {
+  id?: string;
+  sequence?: number;
+  action: string;
+  actorEmail?: string;
+  actorId?: string;
+  targetType?: string;
+  targetId?: string;
+  createdAt?: string;
+}
 
-  const [actorFilter, setActorFilter] = useState("ALL");
-  const [actionFilter, setActionFilter] = useState("ALL");
-  const [dateFilter, setDateFilter] = useState("");
+function toAuditList(res: unknown): AuditLogEntry[] {
+  if (Array.isArray(res)) return res as AuditLogEntry[];
+  if (res && typeof res === "object") {
+    const obj = res as Record<string, unknown>;
+    if (Array.isArray(obj.items)) return obj.items as AuditLogEntry[];
+    if (Array.isArray(obj.logs)) return obj.logs as AuditLogEntry[];
+  }
+  return [];
+}
 
-  const distinctActors = useMemo(
-    () => Array.from(new Set(auditLogs.map((l) => l.actorName))),
-    [auditLogs]
-  );
+export default function AdminAuditLogsPage() {
+  const [logs, setLogs] = useState<AuditLogEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [verifying, setVerifying] = useState(false);
+  const [verifyResult, setVerifyResult] = useState<{
+    valid: boolean;
+    message: string;
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const distinctActions = useMemo(
-    () => Array.from(new Set(auditLogs.map((l) => l.action))),
-    [auditLogs]
-  );
+  const loadLogs = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await getAdminAuditLogs();
+      setLogs(toAuditList(res));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to load audit logs.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const filteredLogs = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return auditLogs.filter((entry) => {
-      if (actorFilter !== "ALL" && entry.actorName !== actorFilter) return false;
-      if (actionFilter !== "ALL" && entry.action !== actionFilter) return false;
-      if (dateFilter && !entry.createdAt.startsWith(dateFilter)) return false;
-      if (!q) return true;
-      return (
-        entry.actorName.toLowerCase().includes(q) ||
-        entry.action.toLowerCase().includes(q) ||
-        entry.entityLabel.toLowerCase().includes(q) ||
-        (entry.note && entry.note.toLowerCase().includes(q))
+  useEffect(() => {
+    loadLogs();
+  }, [loadLogs]);
+
+  const handleVerifyIntegrity = async () => {
+    setError(null);
+    setVerifying(true);
+    try {
+      const res = (await verifyAdminAuditLogs()) as Record<string, unknown>;
+      const isValid = res?.valid !== false && res?.intact !== false;
+      setVerifyResult({
+        valid: isValid,
+        message:
+          typeof res?.message === "string"
+            ? res.message
+            : isValid
+            ? "Cryptographic hash chain verified: zero sequence gaps or signature mismatches."
+            : "Audit chain anomaly detected.",
+      });
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : "Audit integrity check failed."
       );
-    });
-  }, [auditLogs, actorFilter, actionFilter, dateFilter, searchQuery]);
-
-  const handleExportCsv = () => {
-    const header = [
-      "Timestamp",
-      "Actor",
-      "Role",
-      "Action",
-      "Entity",
-      "Before",
-      "After",
-      "Note",
-    ].join(",");
-    const rows = filteredLogs.map((e) =>
-      [
-        e.createdAt,
-        `"${e.actorName.replace(/"/g, '""')}"`,
-        e.actorRole,
-        e.action,
-        `"${e.entityLabel.replace(/"/g, '""')}"`,
-        `"${(e.beforeValue || "").replace(/"/g, '""')}"`,
-        `"${(e.afterValue || "").replace(/"/g, '""')}"`,
-        `"${(e.note || "").replace(/"/g, '""')}"`,
-      ].join(",")
-    );
-    const blob = new Blob([[header, ...rows].join("\n")], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `slotty-audit-log-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    } finally {
+      setVerifying(false);
+    }
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="space-y-6 text-white">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="font-mono text-xs uppercase tracking-widest text-[#9ee04a]">
-            Append-Only Governance Trail
+          <p className="text-xs font-mono uppercase tracking-wider text-[#9ee04a]">
+            Immutable Append-Only Ledger
           </p>
-          <h1 className="mt-1 font-mono text-2xl font-black uppercase">
-            Immutable Audit Log ({filteredLogs.length})
+          <h1 className="text-2xl font-black tracking-tight mt-0.5">
+            Security & Compliance Audit Logs
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 font-mono text-xs text-white/70">
-            <Lock className="h-3.5 w-3.5 text-[#9ee04a]" />
-            <span>Read-Only • Cannot Be Deleted</span>
-          </span>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={loadLogs}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-mono font-bold uppercase text-white"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            <span>Refresh</span>
+          </button>
 
           <button
             type="button"
-            onClick={handleExportCsv}
-            className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-[#9ee04a]/50 bg-[#9ee04a]/10 px-3.5 py-2 font-mono text-xs font-bold uppercase text-[#9ee04a] hover:bg-[#9ee04a] hover:text-black"
+            disabled={verifying}
+            onClick={handleVerifyIntegrity}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#9ee04a] hover:bg-[#b2ee62] px-4 py-2 text-xs font-mono font-extrabold uppercase text-black"
           >
-            <Download className="h-4 w-4" />
-            <span>Export CSV</span>
+            <ShieldCheck className="h-3.5 w-3.5" />
+            <span>{verifying ? "Verifying Chain..." : "Verify Log Integrity"}</span>
           </button>
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="grid grid-cols-1 gap-3 rounded-2xl border border-white/15 bg-[#0f0f0f] p-4 sm:grid-cols-3 font-mono text-xs">
-        <div>
-          <label htmlFor="audit-filter-actor" className="mb-1 block text-white/60">
-            Filter by Person
-          </label>
-          <select
-            id="audit-filter-actor"
-            value={actorFilter}
-            onChange={(e) => setActorFilter(e.target.value)}
-            className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#161616] px-3 text-base text-white"
-          >
-            <option value="ALL">All Staff &amp; System Actors</option>
-            {distinctActors.map((actor) => (
-              <option key={actor} value={actor}>
-                {actor}
-              </option>
-            ))}
-          </select>
+      {error && (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs font-mono text-rose-300 flex items-center gap-2">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{error}</span>
         </div>
+      )}
 
-        <div>
-          <label htmlFor="audit-filter-action" className="mb-1 block text-white/60">
-            Filter by Action
-          </label>
-          <select
-            id="audit-filter-action"
-            value={actionFilter}
-            onChange={(e) => setActionFilter(e.target.value)}
-            className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#161616] px-3 text-base text-white"
-          >
-            <option value="ALL">All Actions</option>
-            {distinctActions.map((act) => (
-              <option key={act} value={act}>
-                {act}
-              </option>
-            ))}
-          </select>
+      {verifyResult && (
+        <div
+          className={`rounded-xl border p-3.5 text-xs font-mono flex items-center gap-2 ${
+            verifyResult.valid
+              ? "border-[#9ee04a]/40 bg-[#9ee04a]/10 text-[#9ee04a]"
+              : "border-rose-500/40 bg-rose-500/10 text-rose-300"
+          }`}
+        >
+          {verifyResult.valid ? (
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+          ) : (
+            <AlertCircle className="h-4 w-4 shrink-0" />
+          )}
+          <span>{verifyResult.message}</span>
         </div>
+      )}
 
-        <div>
-          <label htmlFor="audit-filter-date" className="mb-1 block text-white/60">
-            Filter by Date
-          </label>
-          <input
-            id="audit-filter-date"
-            type="date"
-            value={dateFilter}
-            onChange={(e) => setDateFilter(e.target.value)}
-            className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#161616] px-3 text-base text-white"
-          />
-        </div>
-      </div>
-
-      {filteredLogs.length === 0 ? (
-        <TicketCard variant="dark" perforated={false}>
-          <p className="font-mono text-xs text-white/60">
-            No audit log entries match the selected filters.
+      <div className="rounded-2xl border border-white/15 bg-[#0f0f0f] overflow-hidden">
+        {loading ? (
+          <div className="py-14 flex items-center justify-center gap-2 text-xs font-mono text-white/60">
+            <Loader2 className="h-5 w-5 animate-spin text-[#9ee04a]" />
+            <span>Loading audit trail...</span>
+          </div>
+        ) : logs.length === 0 ? (
+          <p className="py-10 text-center text-xs font-mono text-white/55">
+            No audit log entries recorded yet.
           </p>
-        </TicketCard>
-      ) : (
-        <>
-          {/* Desktop Table */}
-          <div className="hidden overflow-x-auto rounded-2xl border border-white/15 bg-[#0f0f0f] md:block">
-            <table className="w-full text-left font-mono text-xs">
-              <thead>
-                <tr className="border-b border-white/15 text-[11px] uppercase text-white/55">
-                  <th scope="col" className="px-4 py-3.5">
-                    Timestamp
-                  </th>
-                  <th scope="col" className="px-4 py-3.5">
-                    Person &amp; Role
-                  </th>
-                  <th scope="col" className="px-4 py-3.5">
-                    Action
-                  </th>
-                  <th scope="col" className="px-4 py-3.5">
-                    Target Entity
-                  </th>
-                  <th scope="col" className="px-4 py-3.5">
-                    Before → After
-                  </th>
-                  <th scope="col" className="px-4 py-3.5">
-                    Admin Note
-                  </th>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs font-mono">
+              <thead className="border-b border-white/10 bg-[#141414] text-white/55 uppercase">
+                <tr>
+                  <th className="py-3 px-4">Seq</th>
+                  <th className="py-3 px-4">Action</th>
+                  <th className="py-3 px-4">Actor</th>
+                  <th className="py-3 px-4">Target</th>
+                  <th className="py-3 px-4">Timestamp</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/10">
-                {filteredLogs.map((entry) => (
-                  <tr key={entry.id} className="align-top hover:bg-white/[0.02]">
-                    <td className="px-4 py-3.5 whitespace-nowrap text-white/55">
-                      {new Date(entry.createdAt).toLocaleString()}
+                {logs.map((entry, idx) => (
+                  <tr key={entry.id || idx}>
+                    <td className="py-3 px-4 text-white/50">
+                      {entry.sequence ?? idx + 1}
                     </td>
-                    <td className="px-4 py-3.5 whitespace-nowrap">
-                      <p className="font-bold text-white">{entry.actorName}</p>
-                      <p className="text-[10px] text-[#9ee04a]">{entry.actorRole}</p>
+                    <td className="py-3 px-4 font-bold text-[#9ee04a]">{entry.action}</td>
+                    <td className="py-3 px-4 text-white/80">
+                      {entry.actorEmail || entry.actorId || "SYSTEM"}
                     </td>
-                    <td className="px-4 py-3.5">
-                      <StatusBadge status={entry.action} />
+                    <td className="py-3 px-4 text-white/65">
+                      {[entry.targetType, entry.targetId].filter(Boolean).join(": ") || "—"}
                     </td>
-                    <td className="px-4 py-3.5 text-white">{entry.entityLabel}</td>
-                    <td className="px-4 py-3.5 text-white/70">
-                      {entry.beforeValue || "—"} →{" "}
-                      <strong className="text-[#9ee04a]">{entry.afterValue || "—"}</strong>
+                    <td className="py-3 px-4 text-white/55">
+                      {entry.createdAt ? new Date(entry.createdAt).toLocaleString() : "—"}
                     </td>
-                    <td className="px-4 py-3.5 text-white/65">{entry.note || "—"}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-
-          {/* Mobile Stacked Cards */}
-          <div className="space-y-3 md:hidden">
-            {filteredLogs.map((entry) => (
-              <TicketCard key={entry.id} variant="dark">
-                <div className="space-y-1.5 font-mono text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <StatusBadge status={entry.action} />
-                    <span className="text-[10px] text-white/50">
-                      {new Date(entry.createdAt).toLocaleString()}
-                    </span>
-                  </div>
-                  <p className="font-bold text-white">{entry.entityLabel}</p>
-                  <p className="text-[11px] text-white/75">
-                    {entry.actorName} ({entry.actorRole})
-                  </p>
-                  <p className="text-[11px] text-white/70">
-                    {entry.beforeValue || "—"} →{" "}
-                    <strong className="text-[#9ee04a]">{entry.afterValue || "—"}</strong>
-                  </p>
-                  {entry.note && (
-                    <p className="text-[11px] text-white/55">
-                      <ScrollText className="mr-1 inline h-3 w-3" />
-                      {entry.note}
-                    </p>
-                  )}
-                </div>
-              </TicketCard>
-            ))}
-          </div>
-        </>
-      )}
+        )}
+      </div>
     </div>
   );
 }

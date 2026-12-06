@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
 import { formatNairaFromMinor } from "@/types/api";
+import { HomeBanners } from "@/components/HomeBanners";
 
 const mono = JetBrains_Mono({
   subsets: ["latin"],
@@ -276,6 +277,7 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen bg-[#070707] text-white selection:bg-[#9ee04a] selection:text-black">
+      <HomeBanners />
       <style dangerouslySetInnerHTML={{ __html: css }} />
 
       {/* Hero */}
@@ -595,7 +597,7 @@ export default function HomePage() {
             {
               icon: CheckCircle2,
               title: "Transparent Slotty Fees",
-              text: "Free tickets incur ₦0 fees. Paid tickets charge a simple 1.0% + ₦100 platform fee upon settlement.",
+              text: "Free tickets incur ₦0 fees. Paid tickets charge a simple 5.0% + ₦100 platform fee upon settlement.",
             },
           ].map((item) => {
             const Icon = item.icon;

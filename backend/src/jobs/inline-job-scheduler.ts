@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
-import { EnqueueOptions, JobHandlerRegistry, JobName, JobScheduler, QueueName } from './job-scheduler';
+import { EnqueueOptions, JobHandlerRegistry, JobName, JobScheduler, QueueName, toQueueJobId } from './job-scheduler';
 
 export interface RecordedJob {
   queue: QueueName;
@@ -28,8 +28,11 @@ export class InlineJobScheduler extends JobScheduler implements OnApplicationShu
 
   async enqueue<T extends object>(queue: QueueName, name: JobName, data: T, options: EnqueueOptions = {}): Promise<void> {
     if (options.jobId) {
-      if (this.seenJobIds.has(options.jobId)) return;
-      this.seenJobIds.add(options.jobId);
+      // Same id rules as BullMQ, so tests fail where production would.
+      const jobId = toQueueJobId(options.jobId);
+      if (jobId.includes(':') || /^\d+$/.test(jobId)) throw new Error(`Invalid job id for BullMQ: ${jobId}`);
+      if (this.seenJobIds.has(jobId)) return;
+      this.seenJobIds.add(jobId);
     }
     const job = { queue, name, data, options };
     this.pending.push(job);

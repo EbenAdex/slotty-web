@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   MonitorSmartphone,
   LogOut,
@@ -23,24 +23,40 @@ export function ActiveSessionsPanel() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const loadSessions = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const list = await getActiveSessions();
-      setSessions(list);
-    } catch (err) {
-      setError(
-        err instanceof ApiError ? err.message : "Could not load active sessions."
-      );
-    } finally {
-      setLoading(false);
-    }
+  useEffect(() => {
+    let active = true;
+    getActiveSessions()
+      .then((list) => {
+        if (active) setSessions(list);
+      })
+      .catch((err) => {
+        if (active) {
+          setError(
+            err instanceof ApiError ? err.message : "Could not load active sessions."
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
-  useEffect(() => {
-    loadSessions();
-  }, [loadSessions]);
+  const handleRefresh = () => {
+    setLoading(true);
+    setError(null);
+    getActiveSessions()
+      .then(setSessions)
+      .catch((err) => {
+        setError(
+          err instanceof ApiError ? err.message : "Could not load active sessions."
+        );
+      })
+      .finally(() => setLoading(false));
+  };
 
   const handleRevoke = async (sessionId: string) => {
     setError(null);
@@ -76,7 +92,7 @@ export function ActiveSessionsPanel() {
         <button
           type="button"
           disabled={loading}
-          onClick={loadSessions}
+          onClick={handleRefresh}
           className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 hover:border-[#9ee04a] px-3 py-1.5 text-xs font-mono font-bold uppercase text-white"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model, Types } from 'mongoose';
@@ -12,14 +12,18 @@ import { randomReadableCode, randomToken } from '../../common/utils/crypto.util'
 import { formatNaira } from '../../common/utils/money.util';
 import { AppConfig } from '../../config/configuration';
 import { Event, EventDocument } from '../events/schemas/event.schema';
-import { formatLagosDate } from '../notifications/templates';
+import { NotificationsService } from '../notifications/notifications.service';
+import { formatLagosDate, NotificationTemplate } from '../notifications/templates';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import { TicketDetailDto, TicketDto, TicketHistoryEntryDto } from './dto/ticket.dto';
 import { QrTokenService } from './qr-token.service';
 import { CheckInLog, Ticket, TicketDocument } from './schemas/ticket.schema';
 
+/** Gmail and most clients handle this many inline images comfortably; the rest stay in the app. */
+const MAX_EMAIL_QR_CODES = 20;
+
 @Injectable()
-export class TicketsService {
+export class TicketsService implements OnModuleInit {
   constructor(
     @InjectModel(Ticket.name) private readonly ticketModel: Model<Ticket>,
     @InjectModel(Event.name) private readonly eventModel: Model<Event>,
@@ -27,7 +31,35 @@ export class TicketsService {
     @InjectModel(Order.name) private readonly orderModel: Model<Order>,
     private readonly qr: QrTokenService,
     private readonly config: ConfigService<AppConfig, true>,
+    private readonly notifications: NotificationsService,
   ) {}
+
+  onModuleInit(): void {
+    // QR codes are generated when the email is sent and never stored in the notification record.
+    this.notifications.registerEmailEnricher(NotificationTemplate.OrderConfirmed, (variables) => this.orderEmailQrCodes(String(variables.orderReference ?? '')));
+  }
+
+  /** Inline QR images for every still-valid ticket of an order (attached to the confirmation email). */
+  async orderEmailQrCodes(orderReference: string) {
+    const order = orderReference ? await this.orderModel.findOne({ reference: orderReference }, { _id: 1 }).lean().exec() : null;
+    if (!order) return {};
+    const tickets = await this.ticketModel.find({ orderId: order._id, status: TicketStatus.Valid }).select('+qrNonce').sort({ seq: 1 }).exec();
+    const shown = tickets.slice(0, MAX_EMAIL_QR_CODES);
+    const attachments = await Promise.all(
+      shown.map(async (t) => ({
+        filename: `slotty-ticket-${t.publicId}.png`,
+        content: (await QRCode.toBuffer(this.qr.build(t.publicId, t.qrNonce), { errorCorrectionLevel: 'M', margin: 2, width: 480 })).toString('base64'),
+        contentId: `qr-${t.publicId}`,
+      })),
+    );
+    return {
+      attachments,
+      variables: {
+        qrTickets: shown.map((t) => ({ publicId: t.publicId, ticketTypeName: t.ticketTypeName, contentId: `qr-${t.publicId}` })),
+        qrOmitted: tickets.length - shown.length,
+      },
+    };
+  }
 
   /**
    * Issues one ticket per admission for a paid (or free) order. Runs inside

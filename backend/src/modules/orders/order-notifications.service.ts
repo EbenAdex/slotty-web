@@ -22,6 +22,7 @@ export class OrderNotificationsService {
       orderReference: order.reference,
       eventTitle: event.title,
       startAt: event.startAt.toISOString(),
+      endAt: event.endAt.toISOString(),
       ticketCount: order.ticketCount,
       totalMinor: order.totalMinor,
       ticketsUrl,
@@ -33,6 +34,8 @@ export class OrderNotificationsService {
       template: NotificationTemplate.OrderConfirmed,
       variables,
       dedupeKey: `order-confirmed:${order.id}`,
+      // A ticket email after the event is over is just noise.
+      expiresAt: event.endAt,
     });
     // Optional ticket link by SMS (spec 4). WhatsApp is an open decision and disabled by default.
     if (order.buyer.phone && this.notifications.smsEnabled) {
@@ -43,6 +46,7 @@ export class OrderNotificationsService {
         template: NotificationTemplate.TicketLink,
         variables: { eventTitle: event.title, ticketsUrl },
         dedupeKey: `order-sms:${order.id}`,
+        expiresAt: event.endAt,
       });
     }
     if (order.buyer.phone && this.notifications.whatsappEnabled) {
@@ -53,6 +57,7 @@ export class OrderNotificationsService {
         template: NotificationTemplate.TicketLink,
         variables: { eventTitle: event.title, ticketsUrl },
         dedupeKey: `order-whatsapp:${order.id}`,
+        expiresAt: event.endAt,
       });
     }
   }

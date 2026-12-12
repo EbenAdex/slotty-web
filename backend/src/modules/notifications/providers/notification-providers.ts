@@ -3,6 +3,14 @@ import { ConfigService } from '@nestjs/config';
 import { maskEmail, maskPhone } from '../../../common/utils/identity.util';
 import { AppConfig } from '../../../config/configuration';
 
+export interface EmailAttachment {
+  filename: string;
+  /** Base64-encoded file content. */
+  content: string;
+  /** Set to show the attachment inline: reference it in HTML as <img src="cid:CONTENT_ID">. */
+  contentId?: string;
+}
+
 export interface EmailMessage {
   to: string;
   subject: string;
@@ -11,6 +19,7 @@ export interface EmailMessage {
   headers?: Record<string, string>;
   /** Passed to providers that support idempotent sends, so a retried job never sends twice. */
   idempotencyKey?: string;
+  attachments?: EmailAttachment[];
 }
 
 export interface SmsMessage {
@@ -63,6 +72,9 @@ export class ResendEmailProvider extends EmailProvider {
         html: message.html,
         text: message.text,
         headers: message.headers,
+        ...(message.attachments?.length
+          ? { attachments: message.attachments.map((a) => ({ filename: a.filename, content: a.content, ...(a.contentId ? { content_id: a.contentId } : {}) })) }
+          : {}),
       }),
       signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
     });

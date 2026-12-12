@@ -174,6 +174,8 @@ export class MaintenanceService implements OnModuleInit, JobHandler {
         template: NotificationTemplate.EventReminder,
         variables: { eventTitle: event.title, startAt: event.startAt.toISOString(), venue, ticketsUrl, when },
         dedupeKey: `reminder:${when}:${event.id}:${String(user._id)}`,
+        // Never remind someone about an event that has already started.
+        expiresAt: event.startAt,
       });
     }
     return users.length;

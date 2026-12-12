@@ -1,3 +1,4 @@
+import { QueueName } from '../src/jobs/job-scheduler';
 import { bearer, checkoutBody, createHost, createPublishedEvent, createTestApp, EventSetup, Session, signIn, TestContext } from './utils/test-app';
 
 describe('Tickets, QR codes and check-in (integration)', () => {
@@ -30,6 +31,23 @@ describe('Tickets, QR codes and check-in (integration)', () => {
   });
   afterAll(async () => {
     await ctx.close();
+  });
+
+  it('emails every ticket QR code with the order confirmation', async () => {
+    await ctx.jobs.runPending(QueueName.Notifications);
+    const mail = ctx.email.outbox.find((m) => m.to === 'ticket-buyer@example.com' && m.subject.startsWith('Your tickets'));
+    expect(mail).toBeTruthy();
+    expect(mail!.attachments).toHaveLength(3);
+    const ids = qrPayloads.map((q) => q.split('.')[1]);
+    for (const a of mail!.attachments!) {
+      const id = a.contentId!.replace(/^qr-/, '');
+      expect(ids).toContain(id);
+      expect(mail!.html).toContain(`cid:${a.contentId}`);
+      expect(Buffer.from(a.content, 'base64').subarray(1, 4).toString()).toBe('PNG');
+    }
+    // The QR secret is generated at send time, never stored with the notification.
+    const stored = await ctx.connection.collection('notifications').findOne({ template: 'order_confirmed', recipient: 'ticket-buyer@example.com' });
+    expect(JSON.stringify(stored!.variables)).not.toContain('SLT1.');
   });
 
   const scan = (who: Session, eventId: string, qrPayload: string) =>

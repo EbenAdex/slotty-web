@@ -6,7 +6,7 @@ import { NotificationChannel, NotificationStatus } from '../../common/enums';
 import { hmacSha256, safeEqual } from '../../common/utils/crypto.util';
 import { AppConfig } from '../../config/configuration';
 import { JobHandler, JobHandlerRegistry, JobName, JobScheduler, QueueName } from '../../jobs/job-scheduler';
-import { EmailProvider, PermanentDeliveryError, SmsProvider, WhatsAppProvider } from './providers/notification-providers';
+import { EmailAttachment, EmailProvider, PermanentDeliveryError, SmsProvider, WhatsAppProvider } from './providers/notification-providers';
 import { EmailSuppression, Notification, NotificationDocument } from './schemas/notification.schemas';
 import { NotificationTemplate, renderEmail, renderShortText } from './templates';
 
@@ -19,13 +19,38 @@ export interface NotifyInput {
   /** Same key twice => only one message (e.g. "reminder:day-before:<ticketOwner>:<event>"). */
   dedupeKey?: string;
   headers?: Record<string, string>;
+  /** Do not send after this time (skipped instead): e.g. event reminders and ticket emails once the event is over. */
+  expiresAt?: Date | null;
 }
 
+/** Adds content resolved at send time (never stored), e.g. ticket QR codes for an order confirmation. */
+export type EmailEnricher = (variables: Record<string, unknown>) => Promise<{ variables?: Record<string, unknown>; attachments?: EmailAttachment[] }>;
+
 const MAX_ATTEMPTS = 5;
+const HOUR_MS = 3_600_000;
+
+/**
+ * Expiry for records queued before expiresAt existed (e.g. stuck by the old
+ * job-id bug and later re-queued): never send a reminder after the event
+ * started or a ticket email after the event is over.
+ */
+function legacyExpiry(template: string, variables: Record<string, unknown>): Date | null {
+  const date = (v: unknown) => {
+    const d = typeof v === 'string' || v instanceof Date ? new Date(v) : null;
+    return d && !Number.isNaN(d.getTime()) ? d : null;
+  };
+  const startAt = date(variables.startAt);
+  if (template === NotificationTemplate.EventReminder) return startAt;
+  if (template === NotificationTemplate.OrderConfirmed || template === NotificationTemplate.TicketLink) {
+    return date(variables.endAt) ?? (startAt ? new Date(startAt.getTime() + 24 * HOUR_MS) : null);
+  }
+  return null;
+}
 
 @Injectable()
 export class NotificationsService implements OnModuleInit, JobHandler {
   private readonly logger = new Logger(NotificationsService.name);
+  private readonly enrichers = new Map<NotificationTemplate, EmailEnricher>();
 
   constructor(
     @InjectModel(Notification.name) private readonly notificationModel: Model<Notification>,
@@ -42,6 +67,10 @@ export class NotificationsService implements OnModuleInit, JobHandler {
     this.registry.register(QueueName.Notifications, this);
   }
 
+  registerEmailEnricher(template: NotificationTemplate, enricher: EmailEnricher): void {
+    this.enrichers.set(template, enricher);
+  }
+
   /**
    * Records and queues a message. Never blocks the caller on delivery.
    * Returns false if the dedupe key was already used.
@@ -56,6 +85,7 @@ export class NotificationsService implements OnModuleInit, JobHandler {
         template: input.template,
         variables: { ...input.variables, ...(input.headers ? { __headers: input.headers } : {}) },
         dedupeKey: input.dedupeKey ?? null,
+        expiresAt: input.expiresAt ?? null,
       });
     } catch (error) {
       if (error instanceof mongo.MongoServerError && error.code === 11000) return false;
@@ -126,6 +156,11 @@ export class NotificationsService implements OnModuleInit, JobHandler {
     );
     if (!claimed) return;
     const { __headers, ...variables } = claimed.variables as Record<string, unknown> & { __headers?: Record<string, string> };
+    const expiresAt = claimed.expiresAt ?? legacyExpiry(claimed.template, variables);
+    if (expiresAt && expiresAt <= new Date()) {
+      await this.notificationModel.updateOne({ _id: claimed._id }, { $set: { status: NotificationStatus.Skipped, lastError: 'EXPIRED: too late to be useful' } });
+      return;
+    }
     try {
       const providerMessageId = await this.deliver(claimed.channel, claimed.recipient, claimed.template as NotificationTemplate, variables, claimed.id, __headers);
       await this.notificationModel.updateOne(
@@ -160,8 +195,10 @@ export class NotificationsService implements OnModuleInit, JobHandler {
   ): Promise<string | null> {
     switch (channel) {
       case NotificationChannel.Email: {
-        const rendered = renderEmail(template, variables);
-        return (await this.email.send({ to, ...rendered, headers, idempotencyKey })).providerMessageId;
+        const enricher = this.enrichers.get(template);
+        const extra = enricher ? await enricher(variables) : {};
+        const rendered = renderEmail(template, { ...variables, ...extra.variables });
+        return (await this.email.send({ to, ...rendered, headers, idempotencyKey, attachments: extra.attachments })).providerMessageId;
       }
       case NotificationChannel.Sms:
         if (!this.sms.enabled) throw new PermanentDeliveryError('SMS delivery is not configured');

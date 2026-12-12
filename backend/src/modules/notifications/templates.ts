@@ -78,7 +78,20 @@ export function renderEmail(template: NotificationTemplate, v: Vars): RenderedEm
         `${str(v.ticketCount)} ticket(s) for ${str(v.eventTitle)} on ${formatLagosDate(v.startAt)}.`,
         `Total paid: ${formatNaira(num(v.totalMinor))}. Each ticket has its own QR code; show it at the gate.`,
       ];
-      return { subject, html: layout('You are going!', lines.map(escapeHtml), { label: 'View my tickets', url: str(v.ticketsUrl) }), text: textVersion('You are going!', lines, str(v.ticketsUrl)) };
+      // QR images are attached inline at send time (see TicketsService); each is referenced by content id.
+      const qrTickets = Array.isArray(v.qrTickets) ? (v.qrTickets as { publicId: string; ticketTypeName: string; contentId: string }[]) : [];
+      const qrHtml = qrTickets.map(
+        (t, i) =>
+          `<div style="text-align:center;margin:0 0 24px"><img src="cid:${escapeHtml(t.contentId)}" width="240" height="240" alt="QR code for ticket ${escapeHtml(t.publicId)}" style="display:block;margin:0 auto"/>` +
+          `<div style="font-size:14px;color:#333">Ticket ${i + 1}: ${escapeHtml(t.ticketTypeName)} · ${escapeHtml(t.publicId)}</div></div>`,
+      );
+      const more = num(v.qrOmitted) > 0 ? [escapeHtml(`${num(v.qrOmitted)} more ticket(s) are in your Slotty account.`)] : [];
+      const qrText = qrTickets.length ? ['Your QR codes are attached to this email. You can also open them in your Slotty account.'] : [];
+      return {
+        subject,
+        html: layout('You are going!', [...lines.map(escapeHtml), ...qrHtml, ...more], { label: 'View my tickets', url: str(v.ticketsUrl) }),
+        text: textVersion('You are going!', [...lines, ...qrText], str(v.ticketsUrl)),
+      };
     }
     case NotificationTemplate.PaymentUnfulfillable: {
       const subject = `We could not complete your order ${str(v.orderReference)}`;

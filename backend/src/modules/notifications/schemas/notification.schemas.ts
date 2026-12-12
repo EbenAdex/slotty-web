@@ -19,6 +19,8 @@ export class Notification {
   @Prop({ type: String, maxlength: 1000 }) lastError?: string | null;
   @Prop({ type: String }) providerMessageId?: string | null;
   @Prop({ type: Date }) sentAt?: Date | null;
+  /** After this the message is pointless (e.g. a reminder once the event started): skipped, never sent late. */
+  @Prop({ type: Date }) expiresAt?: Date | null;
   /** Prevents duplicates when the same logical message is triggered twice (e.g. reminders). */
   @Prop({ type: String }) dedupeKey?: string | null;
   createdAt!: Date;

@@ -97,6 +97,29 @@ describe('Admin console: orders, reconciliation, dashboard, users, settings (int
     expect((await ctx.connection.collection('notifications').findOne({ _id: note!._id }))!.status).toBe('SENT');
   });
 
+  it('never sends a ticket email or reminder after it is too late (e.g. stuck from before the queue fix)', async () => {
+    const { order } = await paidCheckout('late-email-buyer@example.com');
+    ctx.payments.markPaid(order.reference);
+    await ctx.http.get(`/api/v1/orders/${order.reference}/status`).expect(200);
+    const notes = ctx.connection.collection('notifications');
+    const note = await notes.findOne({ template: 'order_confirmed', recipient: 'late-email-buyer@example.com' });
+    expect(note!.expiresAt).toBeInstanceOf(Date);
+    const { NotificationsService } = await import('../src/modules/notifications/notifications.service');
+    const service = ctx.app.get(NotificationsService);
+    ctx.email.outbox.length = 0;
+
+    // Event already over.
+    await notes.updateOne({ _id: note!._id }, { $set: { status: 'QUEUED', expiresAt: new Date(Date.now() - 60_000) } });
+    await service.processQueued(String(note!._id));
+    expect(await notes.findOne({ _id: note!._id })).toMatchObject({ status: 'SKIPPED', lastError: expect.stringContaining('EXPIRED') });
+
+    // Old record without expiresAt (queued before this fix): judged from the event dates it carries.
+    await notes.updateOne({ _id: note!._id }, { $set: { status: 'QUEUED', expiresAt: null, 'variables.endAt': new Date(Date.now() - 60_000).toISOString() } });
+    await service.processQueued(String(note!._id));
+    expect((await notes.findOne({ _id: note!._id }))!.status).toBe('SKIPPED');
+    expect(ctx.email.outbox.some((m) => m.to === 'late-email-buyer@example.com')).toBe(false);
+  });
+
   it('applies runtime checkout settings: max tickets per order and hold minutes, within safe bounds', async () => {
     await ctx.http.patch('/api/v1/admin/settings/checkout').set(...bearer(owner)).send({ reservationHoldMinutes: 30 }).expect(400);
     await ctx.http.patch('/api/v1/admin/settings/checkout').set(...bearer(owner)).send({ maxTicketsPerOrder: 1, reservationHoldMinutes: 5 }).expect(200);

@@ -3,15 +3,15 @@ import { decryptSecret, encryptSecret, safeEqual } from './crypto.util';
 import { parseDurationSeconds } from './duration.util';
 import { normalizeEmail, normalizePhone } from './identity.util';
 import { csvCell, startOfDayInLagos, toCsv } from './misc.util';
-import { calculateOrderFees } from './money.util';
+import { calculateOrderFees, estimatePaystackFeeMinor, grossUpPaystackFeeMinor } from './money.util';
 import { generateTotp, generateTotpSecret, matchTotpStep, verifyTotp } from './totp.util';
 
 describe('calculateOrderFees', () => {
-  const rule = { percentBps: 350, flatMinorPerPaidTicket: 10_000, flatMinorPerFreeTicket: 0 };
+  const rule = { percentBps: 350, flatMinorPerPaidTicket: 10_000, flatMinorPerFreeTicket: 0, buyerPaysProcessingFee: false };
 
   it('adds percentage + flat per paid ticket on top of the price when the buyer pays', () => {
     const r = calculateOrderFees([{ unitPriceMinor: 500_000, quantity: 2 }], rule, FeeBearer.Buyer);
-    expect(r).toEqual({ subtotalMinor: 1_000_000, feeMinor: 35_000 + 20_000, totalMinor: 1_055_000, hostNetMinor: 1_000_000, feeBearer: FeeBearer.Buyer });
+    expect(r).toEqual({ subtotalMinor: 1_000_000, feeMinor: 35_000 + 20_000, processingFeeMinor: 0, totalMinor: 1_055_000, hostNetMinor: 1_000_000, feeBearer: FeeBearer.Buyer });
   });
 
   it('deducts the fee from the host when the host absorbs it', () => {
@@ -43,6 +43,26 @@ describe('calculateOrderFees', () => {
 
   it('refuses fractional amounts', () => {
     expect(() => calculateOrderFees([{ unitPriceMinor: 10.5, quantity: 1 }], rule, FeeBearer.Buyer)).toThrow();
+  });
+
+  it('default model: 5% from the host, buyer pays the Paystack fee on top', () => {
+    const r = calculateOrderFees([{ unitPriceMinor: 10_000_000, quantity: 1 }], { percentBps: 500, flatMinorPerPaidTicket: 0, flatMinorPerFreeTicket: 0, buyerPaysProcessingFee: true }, FeeBearer.Host);
+    // ₦100,000 ticket: buyer pays ₦101,624.37; Paystack takes ₦1,624.37; Slotty ₦5,000; host ₦95,000.
+    expect(r).toMatchObject({ subtotalMinor: 10_000_000, feeMinor: 500_000, processingFeeMinor: 162_437, totalMinor: 10_162_437, hostNetMinor: 9_500_000 });
+    expect(r.totalMinor - estimatePaystackFeeMinor(r.totalMinor)).toBeGreaterThanOrEqual(10_000_000);
+  });
+});
+
+describe('grossUpPaystackFeeMinor', () => {
+  it('is the smallest top-up that leaves the amount after the Paystack local card fee', () => {
+    for (const amount of [100, 50_000, 240_000, 246_000, 250_000, 500_000, 1_000_000, 12_000_000, 50_000_000]) {
+      const fee = grossUpPaystackFeeMinor(amount);
+      expect(amount + fee - estimatePaystackFeeMinor(amount + fee)).toBeGreaterThanOrEqual(amount);
+      expect(amount + fee - 1 - estimatePaystackFeeMinor(amount + fee - 1)).toBeLessThan(amount);
+    }
+    // Capped at ₦2,000 for large amounts.
+    expect(grossUpPaystackFeeMinor(50_000_000)).toBe(200_000);
+    expect(grossUpPaystackFeeMinor(0)).toBe(0);
   });
 });
 
@@ -85,7 +105,7 @@ describe('crypto helpers', () => {
     expect(enc).not.toContain('0123456789');
     expect(decryptSecret(enc, key)).toBe('0123456789');
     const [iv, tag, ct] = enc.split('.');
-    const flipped = `${iv}.${tag}.${ct.slice(0, -2)}${ct.endsWith('A') ? 'B' : 'A'}${ct.slice(-1)}`;
+    const flipped = `${iv}.${tag}.${ct.slice(0, -2)}${ct.at(-2) === 'A' ? 'B' : 'A'}${ct.slice(-1)}`;
     expect(() => decryptSecret(flipped, key)).toThrow();
     expect(() => decryptSecret(enc, Buffer.alloc(32, 1))).toThrow();
   });

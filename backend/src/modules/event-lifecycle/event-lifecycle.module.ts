@@ -6,6 +6,7 @@ import { Model, Types } from 'mongoose';
 import { Permission } from '../../common/constants/permissions';
 import { ApiEnvelope, ApiErrors } from '../../common/decorators/api-envelope.decorator';
 import { AdminPermissions, CurrentUser, Roles } from '../../common/decorators/auth.decorators';
+import { AdminNoteDto } from '../../common/dto/admin-note.dto';
 import { ApiResult } from '../../common/dto/api-response';
 import { EventStatus, NotificationChannel, OrderStatus, Role, TicketStatus, UserStatus } from '../../common/enums';
 import { AppException, ErrorCode } from '../../common/exceptions/app.exception';
@@ -124,6 +125,30 @@ export class EventLifecycleService {
     return { eventsSuspended: live.length, refundsCreated };
   }
 
+  /**
+   * Lifts a host suspension: sign-in and payouts work again. Events that were
+   * suspended with the host stay suspended (their buyers were refunded);
+   * an admin lifts each one separately if appropriate.
+   */
+  async unsuspendHost(adminId: string, hostId: string, note: string): Promise<void> {
+    const user = await this.userModel.findOneAndUpdate(
+      { _id: hostId, status: UserStatus.Suspended },
+      { $set: { status: UserStatus.Active, suspendedAt: null, suspensionReason: null } },
+      { new: true },
+    );
+    if (!user) throw AppException.conflict(ErrorCode.Conflict, 'User is not suspended');
+    await this.profileModel.updateOne({ userId: user._id }, { $set: { suspendedAt: null } });
+    await this.audit.record({
+      actorId: adminId,
+      actorType: ActorType.Admin,
+      action: AuditAction.UserReactivated,
+      targetType: 'User',
+      targetId: hostId,
+      before: { status: UserStatus.Suspended },
+      after: { status: UserStatus.Active, asHost: true, note },
+    });
+  }
+
   private async cancel(event: EventDocument, reason: string, actor: { actorId: string; actorType: ActorType }): Promise<LifecycleResultDto> {
     const before = event.status;
     await this.events.transition(event, EventStatus.Cancelled, { cancelledAt: new Date(), cancellationReason: reason });
@@ -179,7 +204,7 @@ export class HostEventLifecycleController {
 
   @Post(':eventId/cancel')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Cancel my event', description: 'Stops sales, refunds every paid order in full and notifies ticket holders.' })
+  @ApiOperation({ summary: 'Cancel my event', description: 'Stops sales, refunds every paid order from the event escrow and notifies ticket holders.' })
   @ApiEnvelope(LifecycleResultDto)
   @ApiErrors(HttpStatus.UNPROCESSABLE_ENTITY, HttpStatus.NOT_FOUND)
   async cancel(@CurrentUser() user: AuthUser, @Param('eventId', ParseObjectIdPipe) eventId: string, @Body() dto: CancelEventDto): Promise<ApiResult<LifecycleResultDto>> {
@@ -226,6 +251,20 @@ export class AdminEventLifecycleController {
   @ApiEnvelope(HostSuspensionResultDto)
   suspendHost(@CurrentUser() user: AuthUser, @Param('hostId', ParseObjectIdPipe) hostId: string, @Body() dto: SuspendDto): Promise<HostSuspensionResultDto> {
     return this.lifecycle.suspendHost(user.id, hostId, dto.reason);
+  }
+
+  @AdminPermissions(Permission.EventsModerate, Permission.UsersSuspend)
+  @Post('hosts/:hostId/unsuspend')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Lift a host suspension',
+    description: 'Restores sign-in and payouts. Events suspended with the host stay suspended; lift them one by one with /admin/events/{eventId}/unsuspend.',
+  })
+  @ApiEnvelope(null)
+  @ApiErrors(HttpStatus.CONFLICT)
+  async unsuspendHost(@CurrentUser() user: AuthUser, @Param('hostId', ParseObjectIdPipe) hostId: string, @Body() dto: AdminNoteDto): Promise<ApiResult<null>> {
+    await this.lifecycle.unsuspendHost(user.id, hostId, dto.note);
+    return new ApiResult(null, 'Host suspension lifted');
   }
 }
 

@@ -39,11 +39,13 @@ export enum ErrorCode {
   RefundNotAllowed = 'REFUND_NOT_ALLOWED',
   PayoutNotAllowed = 'PAYOUT_NOT_ALLOWED',
   InsufficientBalance = 'INSUFFICIENT_BALANCE',
+  HostFundsRequired = 'HOST_FUNDS_REQUIRED',
+  InstantSettlementNotEligible = 'INSTANT_SETTLEMENT_NOT_ELIGIBLE',
   SecondApprovalRequired = 'SECOND_APPROVAL_REQUIRED',
   SelfApprovalNotAllowed = 'SELF_APPROVAL_NOT_ALLOWED',
   HostNotVerified = 'HOST_NOT_VERIFIED',
   BankNameMismatch = 'BANK_NAME_MISMATCH',
-  /** Paid tickets need a linked settlement (Paystack subaccount) bank account. */
+  /** Paid tickets need a linked, verified payout bank account. */
   PayoutAccountRequired = 'PAYOUT_ACCOUNT_REQUIRED',
 
   TransactionsUnavailable = 'TRANSACTIONS_UNAVAILABLE',

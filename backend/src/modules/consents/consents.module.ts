@@ -24,6 +24,7 @@ import { AppException, ErrorCode } from '../../common/exceptions/app.exception';
 import type { AuthUser } from '../../common/interfaces/auth-user.interface';
 import { ParseObjectIdPipe } from '../../common/pipes/parse-object-id.pipe';
 import { sha256Hex } from '../../common/utils/crypto.util';
+import { normalizeEmail } from '../../common/utils/identity.util';
 import { TransactionRunner } from '../../database/transaction-runner.service';
 import { AuditAction } from '../audit-logs/audit-actions';
 import { AuditLogService } from '../audit-logs/audit-log.service';
@@ -34,6 +35,7 @@ import { HostProfile } from '../hosts/schemas/host-profile.schema';
 import { Order } from '../orders/schemas/order.schema';
 import { Payout } from '../payouts/schemas/payout.schema';
 import { Refund } from '../refunds/schemas/refund.schema';
+import { SupportService } from '../support/support.module';
 import { Ticket } from '../tickets/schemas/ticket.schema';
 import { User } from '../users/schemas/user.schema';
 import { Consent, ConsentDocument, DataRequest, DataRequestDocument } from './schemas/consent.schemas';
@@ -83,6 +85,24 @@ export class DataRequestQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional({ enum: DataRequestStatus }) @IsOptional() @IsEnum(DataRequestStatus) status?: DataRequestStatus;
 }
 
+export class AdminConsentQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional() @IsOptional() @Matches(/^[a-f0-9]{24}$/) userId?: string;
+  @ApiPropertyOptional({ description: 'User email (exact)' }) @IsOptional() @IsString() @MaxLength(254) email?: string;
+  @ApiPropertyOptional({ enum: ConsentType }) @IsOptional() @IsEnum(ConsentType) type?: ConsentType;
+  @ApiPropertyOptional({ enum: ['true', 'false'] }) @IsOptional() @IsIn(['true', 'false']) granted?: 'true' | 'false';
+}
+
+export class AdminConsentDto {
+  @ApiProperty() id!: string;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Null for anonymous (cookie banner) consents' }) userId!: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true }) userEmail!: string | null;
+  @ApiProperty({ enum: ConsentType }) type!: ConsentType;
+  @ApiProperty() granted!: boolean;
+  @ApiProperty() policyVersion!: string;
+  @ApiPropertyOptional() source?: string;
+  @ApiProperty() createdAt!: Date;
+}
+
 const toConsentDto = (c: ConsentDocument): ConsentDto => ({ type: c.type, granted: c.granted, policyVersion: c.policyVersion, source: c.source, createdAt: c.createdAt });
 const toRequestDto = (r: DataRequestDocument): DataRequestDto => ({
   id: r.id,
@@ -115,6 +135,7 @@ export class PrivacyService {
     private readonly tokens: TokenService,
     private readonly audit: AuditLogService,
     private readonly tx: TransactionRunner,
+    private readonly support: SupportService,
   ) {}
 
   async recordConsent(dto: RecordConsentDto, user: AuthUser | undefined): Promise<ConsentDocument> {
@@ -161,8 +182,40 @@ export class PrivacyService {
       this.requestModel.find({ userId: uid }).lean().exec(),
     ]);
     if (!user) throw AppException.notFound('User');
+    const supportMessages = await this.support.forExport(uid, user.email);
     await this.audit.record({ actorId: actor.id, actorType: actor.type, action: AuditAction.UserDataExported, targetType: 'User', targetId: userId });
-    return { generatedAt: new Date().toISOString(), controller: 'SlottyAfrica Limited', user, hostProfile, orders, tickets, consents, dataRequests: requests };
+    return { generatedAt: new Date().toISOString(), controller: 'SlottyAfrica Limited', user, hostProfile, orders, tickets, consents, dataRequests: requests, supportMessages };
+  }
+
+  /** Consent history (append-only: each change is a new record), newest first. */
+  async listConsents(query: AdminConsentQueryDto): Promise<{ items: AdminConsentDto[]; total: number }> {
+    const filter: Record<string, unknown> = {};
+    if (query.userId) filter.userId = new Types.ObjectId(query.userId);
+    if (query.email) {
+      const user = await this.userModel.findOne({ email: normalizeEmail(query.email) }, { _id: 1 }).lean().exec();
+      filter.userId = user?._id ?? new Types.ObjectId('000000000000000000000000');
+    }
+    if (query.type) filter.type = query.type;
+    if (query.granted) filter.granted = query.granted === 'true';
+    const [items, total] = await Promise.all([
+      this.consentModel.find(filter).sort({ createdAt: -1, _id: -1 }).skip(query.skip).limit(query.limit).exec(),
+      this.consentModel.countDocuments(filter),
+    ]);
+    const users = await this.userModel.find({ _id: { $in: items.map((c) => c.userId).filter(Boolean) } }, { email: 1 }).lean().exec();
+    const emails = new Map(users.map((u) => [String(u._id), u.email ?? null]));
+    return {
+      items: items.map((c) => ({
+        id: c.id as string,
+        userId: c.userId ? String(c.userId) : null,
+        userEmail: c.userId ? (emails.get(String(c.userId)) ?? null) : null,
+        type: c.type,
+        granted: c.granted,
+        policyVersion: c.policyVersion,
+        source: c.source,
+        createdAt: c.createdAt,
+      })),
+      total,
+    };
   }
 
   async listRequests(query: DataRequestQueryDto): Promise<{ items: DataRequestDocument[]; total: number }> {
@@ -217,21 +270,24 @@ export class PrivacyService {
     if (blockers.length) throw AppException.unprocessable(ErrorCode.Conflict, `Account cannot be deleted yet: ${blockers.join(', ')}`, { blockers });
 
     const placeholder = `deleted-${sha256Hex(userId).slice(0, 12)}`;
+    const previousEmail = (await this.userModel.findById(uid, { email: 1 }).lean().exec())?.email ?? null;
     await this.tx.run(async (session) => {
       await this.userModel.updateOne(
         { _id: uid },
         {
           $set: { status: UserStatus.Deleted, deletedAt: new Date(), fullName: 'Deleted user', email: null, phone: null, googleSubject: null, passwordHash: null, emailVerifiedAt: null, phoneVerifiedAt: null },
+          $unset: { socials: '' },
         },
         { session },
       );
+      await this.support.eraseFor(uid, previousEmail, session);
       await this.orderModel.updateMany(
         { userId: uid },
         { $set: { 'buyer.name': 'Deleted user', 'buyer.email': `${placeholder}@deleted.invalid`, 'buyer.phone': null, answers: [] } },
         { session },
       );
       await this.ticketModel.updateMany({ ownerUserId: uid }, { $set: { holderName: 'Deleted user' } }, { session });
-      await this.profileModel.updateOne({ userId: uid }, { $set: { legalName: null, bio: null, avatarUrl: null } }, { session });
+      await this.profileModel.updateOne({ userId: uid }, { $set: { legalName: null, bio: null, avatarUrl: null }, $unset: { socials: '' } }, { session });
       await this.consentModel.deleteMany({ userId: uid }, { session });
       await this.audit.record({ actorId, actorType: ActorType.Admin, action: AuditAction.UserDeleted, targetType: 'User', targetId: userId }, session);
     });
@@ -322,7 +378,30 @@ export class AdminDataRequestsController {
   }
 }
 
+@ApiTags('Admin - Compliance')
+@Controller('admin/privacy')
+export class AdminPrivacyController {
+  constructor(private readonly privacy: PrivacyService) {}
+
+  @AdminPermissions(Permission.DataRequestsManage)
+  @Get('consents')
+  @ApiOperation({ summary: 'Consent records, newest first', description: 'Each grant or withdrawal is a separate record, so this is the full consent history.' })
+  @ApiEnvelope(AdminConsentDto, { paginated: true })
+  async consents(@Query() query: AdminConsentQueryDto): Promise<ApiResult<AdminConsentDto[]>> {
+    const { items, total } = await this.privacy.listConsents(query);
+    return ApiResult.paginated(items, buildPaginationMeta(query.page, query.limit, total));
+  }
+
+  @AdminPermissions(Permission.DataRequestsManage)
+  @Get('export/:userId')
+  @ApiOperation({ summary: "Export a user's personal data (same as /admin/data-requests/users/{userId}/export; audit-logged)" })
+  @ApiEnvelope(null)
+  exportUser(@CurrentUser() user: AuthUser, @Param('userId', ParseObjectIdPipe) userId: string): Promise<Record<string, unknown>> {
+    return this.privacy.exportFor(userId, { id: user.id, type: ActorType.Admin });
+  }
+}
+
 @Global()
-@Module({ controllers: [PrivacyController, AdminDataRequestsController], providers: [PrivacyService], exports: [PrivacyService] })
+@Module({ controllers: [PrivacyController, AdminDataRequestsController, AdminPrivacyController], providers: [PrivacyService], exports: [PrivacyService] })
 export class ConsentsModule {}
 

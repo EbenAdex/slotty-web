@@ -5,6 +5,10 @@ import { hmacSha512Hex, safeEqual, sha256Hex } from '../../../common/utils/crypt
 import { AppConfig } from '../../../config/configuration';
 import {
   Bank,
+  DisputeEvidenceInput,
+  ProviderDispute,
+  ProviderDisputeResolution,
+  ProviderDisputeStatus,
   InitializePaymentInput,
   InitializePaymentResult,
   PaymentProvider,
@@ -15,6 +19,21 @@ import {
   TransferResult,
   VerifiedTransaction,
 } from './payment-provider';
+
+interface PaystackDispute {
+  id: number | string;
+  refund_amount?: number | null;
+  currency?: string;
+  status?: string;
+  resolution?: string | null;
+  category?: string | null;
+  dueAt?: string | null;
+  resolvedAt?: string | null;
+  created_at?: string;
+  createdAt?: string;
+  evidence?: unknown;
+  transaction?: { reference?: string; amount?: number; currency?: string } | null;
+}
 
 interface PaystackEnvelope<T> {
   status: boolean;
@@ -50,10 +69,10 @@ export class PaystackProvider extends PaymentProvider {
       ...(input.split
         ? {
             subaccount: input.split.subaccountCode,
-            // Flat amount (kobo) that settles to Slotty's main account; overrides the subaccount's percentage_charge.
+            // Flat amount (kobo) settling to Slotty's main account; overrides the subaccount's percentage_charge.
             transaction_charge: input.split.transactionChargeMinor,
-            // Slotty's main account bears Paystack's gateway fee, so the host receives 100% of face value.
-            bearer: 'account',
+            // Paystack's fee comes out of the host's portion. The buyer already paid it on top.
+            bearer: 'subaccount',
           }
         : {}),
     });
@@ -70,6 +89,7 @@ export class PaystackProvider extends PaymentProvider {
       paid_at: string | null;
       channel: string | null;
       gateway_response: string | null;
+      fees?: number | null;
       subaccount?: { subaccount_code?: string } | null;
     }>('GET', `/transaction/verify/${encodeURIComponent(reference)}`);
     return {
@@ -81,6 +101,7 @@ export class PaystackProvider extends PaymentProvider {
       paidAt: data.paid_at ? new Date(data.paid_at) : null,
       channel: data.channel,
       gatewayResponse: data.gateway_response?.slice(0, 300) ?? null,
+      feesMinor: typeof data.fees === 'number' && Number.isInteger(data.fees) && data.fees >= 0 ? data.fees : null,
       subaccountCode: data.subaccount?.subaccount_code || null,
     };
   }
@@ -116,7 +137,7 @@ export class PaystackProvider extends PaymentProvider {
       business_name: input.businessName.slice(0, 100),
       settlement_bank: input.bankCode,
       account_number: input.accountNumber,
-      // Slotty's share is set per transaction via transaction_charge, never as a percentage.
+      // Slotty's share is set per transaction via transaction_charge.
       percentage_charge: 0,
       ...(input.description ? { description: input.description.slice(0, 200) } : {}),
     });
@@ -145,6 +166,52 @@ export class PaystackProvider extends PaymentProvider {
     const known = ['pending', 'success', 'failed', 'otp', 'processing'] as const;
     const status = (known as readonly string[]).includes(data.status) ? (data.status as TransferResult['status']) : 'pending';
     return { transferCode: data.transfer_code, status };
+  }
+
+  async fetchDispute(id: string): Promise<ProviderDispute> {
+    const data = await this.request<PaystackDispute>('GET', `/dispute/${encodeURIComponent(id)}`);
+    return this.mapDispute(data);
+  }
+
+  async listDisputes(input: { from: Date; to: Date; page: number; perPage: number }): Promise<ProviderDispute[]> {
+    const query = new URLSearchParams({ from: input.from.toISOString(), to: input.to.toISOString(), page: String(input.page), perPage: String(input.perPage) });
+    const data = await this.request<PaystackDispute[]>('GET', `/dispute?${query.toString()}`);
+    return data.map((d) => this.mapDispute(d));
+  }
+
+  async submitDisputeEvidence(id: string, input: DisputeEvidenceInput): Promise<void> {
+    await this.request<unknown>('PUT', `/dispute/${encodeURIComponent(id)}/evidence`, {
+      customer_email: input.customerEmail,
+      customer_name: input.customerName.slice(0, 100),
+      customer_phone: input.customerPhone,
+      service_details: input.serviceDetails.slice(0, 2000),
+      ...(input.deliveryDate ? { delivery_date: input.deliveryDate.toISOString().slice(0, 10) } : {}),
+    });
+  }
+
+  private mapDispute(d: PaystackDispute): ProviderDispute {
+    const statuses: Record<string, ProviderDisputeStatus> = {
+      'awaiting-merchant-feedback': 'AWAITING_MERCHANT_FEEDBACK',
+      'awaiting-bank-feedback': 'AWAITING_BANK_FEEDBACK',
+      pending: 'PENDING',
+      resolved: 'RESOLVED',
+    };
+    const resolutions: Record<string, ProviderDisputeResolution> = { 'merchant-accepted': 'MERCHANT_ACCEPTED', declined: 'DECLINED' };
+    const date = (v: string | null | undefined) => (v ? new Date(v) : null);
+    return {
+      id: String(d.id),
+      transactionReference: String(d.transaction?.reference ?? ''),
+      transactionAmountMinor: Number(d.transaction?.amount ?? 0),
+      refundAmountMinor: Number(d.refund_amount ?? 0),
+      currency: d.currency ?? d.transaction?.currency ?? 'NGN',
+      status: statuses[String(d.status)] ?? 'PENDING',
+      resolution: d.resolution ? (resolutions[d.resolution] ?? null) : null,
+      category: d.category ?? null,
+      dueAt: date(d.dueAt),
+      resolvedAt: date(d.resolvedAt),
+      createdAt: date(d.created_at ?? d.createdAt) ?? new Date(),
+      evidenceSubmitted: !!d.evidence,
+    };
   }
 
   /** Paystack signs the raw body with HMAC-SHA512 using the secret key. */
@@ -181,6 +248,9 @@ export class PaystackProvider extends PaymentProvider {
         dedupeKey,
       };
     }
+    if (type.startsWith('charge.dispute.')) {
+      return { kind: 'dispute', providerDisputeId: String(data.id ?? ''), dedupeKey };
+    }
     return { kind: 'ignored', type, dedupeKey };
   }
 
@@ -191,7 +261,7 @@ export class PaystackProvider extends PaymentProvider {
     return 'unknown';
   }
 
-  private async request<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  private async request<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<T> {
     const { baseUrl, secretKey } = this.config.get('paystack', { infer: true });
     let res: Response;
     try {

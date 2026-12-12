@@ -63,7 +63,9 @@ export class BankDetailsResponseDto {
   @ApiProperty() bankName!: string;
   @ApiProperty({ example: '6789' }) accountNumberLast4!: string;
   @ApiProperty() accountName!: string;
-  @ApiPropertyOptional({ type: String, nullable: true, example: 'ACCT_8f4k1eq7ml0rlc7', description: 'Paystack subaccount ticket sales settle to' })
+  @ApiPropertyOptional({ type: String, nullable: true, example: 'RCP_2x5j67tnnw1t98k', description: 'Paystack transfer recipient that payouts go to' })
+  recipientCode!: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true, example: 'ACCT_8f4s1eq7ml6rlzj', description: 'Paystack settlement subaccount (instant settlement only)' })
   subaccountCode!: string | null;
   @ApiProperty() verifiedAt!: Date;
 }
@@ -71,7 +73,7 @@ export class BankDetailsResponseDto {
 export class BankChangeRequestResponseDto {
   @ApiProperty({
     enum: ['LINKED', 'PENDING'],
-    description: 'LINKED: first bank account, subaccount created and active now. PENDING: replaces an existing account; applies after admin approval.',
+    description: 'LINKED: first bank account, transfer recipient created and active now. PENDING: replaces an existing account; applies after admin approval.',
   })
   status!: 'LINKED' | 'PENDING';
   @ApiPropertyOptional({ type: String, nullable: true, description: 'Set when status is PENDING' }) approvalId!: string | null;
@@ -79,8 +81,8 @@ export class BankChangeRequestResponseDto {
   @ApiProperty() accountNumberLast4!: string;
   @ApiProperty({ description: 'Account name as resolved by the bank' }) accountName!: string;
   @ApiProperty({ description: 'Whether the bank account name matches the host legal, display or organisation name' }) nameMatches!: boolean;
-  @ApiPropertyOptional({ type: String, nullable: true, example: 'ACCT_8f4k1eq7ml0rlc7', description: 'Paystack subaccount code (set when status is LINKED)' })
-  subaccountCode!: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true, example: 'RCP_2x5j67tnnw1t98k', description: 'Paystack transfer recipient (set when status is LINKED)' })
+  recipientCode!: string | null;
 }
 
 export class HostProfileResponseDto {
@@ -95,13 +97,17 @@ export class HostProfileResponseDto {
   @ApiPropertyOptional({ nullable: true }) verificationNote?: string | null;
   @ApiProperty() isVerified!: boolean;
   @ApiPropertyOptional({ type: BankDetailsResponseDto, nullable: true }) bankDetails!: BankDetailsResponseDto | null;
-  @ApiPropertyOptional({ type: String, nullable: true, example: 'ACCT_8f4k1eq7ml0rlc7', description: 'Linked Paystack subaccount; required to publish paid events' })
-  subaccountCode!: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true, example: 'RCP_2x5j67tnnw1t98k', description: 'Payout transfer recipient; a linked bank account is required to publish paid events' })
+  recipientCode!: string | null;
   @ApiPropertyOptional({ type: String, nullable: true, description: 'Settlement bank account name as resolved by the bank' }) accountName!: string | null;
   @ApiProperty({ type: SocialsResponseDto }) socials!: SocialsResponseDto;
   @ApiProperty({ description: 'Max capacity per ticket type for this host; null = no cap', nullable: true, type: Number })
   maxCapacityPerTicketType!: number | null;
   @ApiProperty() earlyPayoutEnabled!: boolean;
+  @ApiProperty({
+    description: 'Instant settlement: the host\'s share of each sale settles straight to their bank (Paystack schedule, usually next business day) instead of escrow',
+  })
+  instantSettlement!: boolean;
   @ApiProperty() createdAt!: Date;
 }
 
@@ -148,15 +154,17 @@ export function toHostProfileResponse(profile: HostProfileDocument, capacityCap:
             bankName: profile.bankDetails.bankName,
             accountNumberLast4: profile.bankDetails.accountNumberLast4,
             accountName: profile.bankDetails.accountName,
+            recipientCode: profile.bankDetails.recipientCode ?? null,
             subaccountCode: profile.bankDetails.subaccountCode ?? null,
             verifiedAt: profile.bankDetails.verifiedAt,
           }
         : null,
-    subaccountCode: includeFinance ? (profile.bankDetails?.subaccountCode ?? null) : null,
+    recipientCode: includeFinance ? (profile.bankDetails?.recipientCode ?? null) : null,
     accountName: includeFinance ? (profile.bankDetails?.accountName ?? null) : null,
     socials: toSocialsResponse(profile.socials),
     maxCapacityPerTicketType: capacityCap,
     earlyPayoutEnabled: profile.earlyPayoutEnabled,
+    instantSettlement: !!profile.instantSettlement,
     createdAt: profile.createdAt,
   };
 }

@@ -23,6 +23,9 @@ export class Refund {
   @Prop({ type: Types.ObjectId, ref: 'User' }) secondApprovedBy?: Types.ObjectId | null;
   @Prop({ type: Types.ObjectId, ref: 'User' }) rejectedBy?: Types.ObjectId | null;
   @Prop({ type: String, maxlength: 1000 }) decisionNote?: string | null;
+  /** Admin confirmed the refund with the host before approving (buyer-requested refunds). */
+  @Prop({ default: false }) hostVerified!: boolean;
+  @Prop({ type: String, maxlength: 1000 }) hostVerificationNote?: string | null;
   @Prop({ type: String }) providerRefundId?: string | null;
   @Prop({ type: Date }) processedAt?: Date | null;
   @Prop({ type: String, maxlength: 500 }) failureReason?: string | null;

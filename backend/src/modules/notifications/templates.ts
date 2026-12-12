@@ -15,6 +15,10 @@ export enum NotificationTemplate {
   HostVerificationUpdate = 'host_verification_update',
   EventReviewDecision = 'event_review_decision',
   GateStaffInvite = 'gate_staff_invite',
+  SupportReceived = 'support_received',
+  SupportReply = 'support_reply',
+  SupportResolved = 'support_resolved',
+  BreachAlert = 'breach_alert',
 }
 
 export interface RenderedEmail {
@@ -149,6 +153,40 @@ export function renderEmail(template: NotificationTemplate, v: Vars): RenderedEm
       const subject = `You have been added as gate staff by ${str(v.hostName)}`;
       const lines = [`${str(v.hostName)} added you as gate staff on Slotty. Sign in with this email or phone to open the scanner.`];
       return { subject, html: layout('Gate staff access', lines.map(escapeHtml), { label: 'Open scanner', url: str(v.scannerUrl) }), text: textVersion('Gate staff access', lines, str(v.scannerUrl)) };
+    }
+    case NotificationTemplate.SupportReceived: {
+      const subject = `We received your message (${str(v.reference)})`;
+      const lines = [
+        `Hi ${str(v.name)}, thanks for contacting Slotty. Your reference is ${str(v.reference)}.`,
+        `Subject: ${str(v.subject)}`,
+        'A member of our team will reply to this email address. Please quote your reference if you write to us again.',
+      ];
+      return { subject, html: layout('Message received', lines.map(escapeHtml)), text: textVersion('Message received', lines) };
+    }
+    case NotificationTemplate.SupportReply: {
+      const subject = `Re: ${str(v.subject)} (${str(v.reference)})`;
+      const paragraphs = str(v.message).split(/\n{2,}/).map((p) => escapeHtml(p).replace(/\n/g, '<br>'));
+      const footer = `Reference ${escapeHtml(v.reference)}. Slotty by SlottyAfrica Limited`;
+      return {
+        subject,
+        html: layout('Reply from Slotty support', paragraphs, undefined, footer),
+        text: textVersion('Reply from Slotty support', [str(v.message)], undefined, `Reference ${str(v.reference)}. Slotty by SlottyAfrica Limited`),
+      };
+    }
+    case NotificationTemplate.SupportResolved: {
+      const subject = `Resolved: ${str(v.subject)} (${str(v.reference)})`;
+      const lines = [`We have marked your request ${str(v.reference)} as resolved.`, ...(v.note ? [str(v.note)] : []), 'If this did not solve your problem, reply to this email and quote your reference.'];
+      return { subject, html: layout('Request resolved', lines.map(escapeHtml)), text: textVersion('Request resolved', lines) };
+    }
+    case NotificationTemplate.BreachAlert: {
+      const subject = `[Data breach] ${str(v.severity)}: ${str(v.title)}`;
+      const lines = [
+        `A personal data breach was recorded: ${str(v.title)} (severity ${str(v.severity)}, about ${num(v.affectedUsersCount).toLocaleString('en-NG')} people affected).`,
+        `Detected: ${formatLagosDate(v.detectedAt)}.`,
+        `Under the NDPA the NDPC must be notified within 72 hours of becoming aware of it: by ${formatLagosDate(v.ndpcDeadline)}.`,
+        'Record the notification in the admin console once it is sent.',
+      ];
+      return { subject, html: layout('Data breach recorded', lines.map(escapeHtml)), text: textVersion('Data breach recorded', lines) };
     }
     case NotificationTemplate.TicketLink: {
       const subject = `Your tickets for ${str(v.eventTitle)}`;

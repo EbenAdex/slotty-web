@@ -1,10 +1,8 @@
-import { RefundPolicyType } from '../../common/enums';
-import { formatLagosDate } from '../notifications/templates';
+import { describeRefundPolicy } from '../events/refund-policy.util';
 import { OrderResponseDto } from './dto/order.dto';
 import { OrderDocument } from './schemas/order.schema';
 
 export function toOrderResponse(order: OrderDocument, eventTitle?: string): OrderResponseDto {
-  const policy = order.refundPolicy ?? { type: RefundPolicyType.NoRefunds };
   return {
     reference: order.reference,
     status: order.status,
@@ -22,6 +20,10 @@ export function toOrderResponse(order: OrderDocument, eventTitle?: string): Orde
     subtotalMinor: order.subtotalMinor,
     feeMinor: order.feeMinor,
     totalMinor: order.totalMinor,
+    ticketSubtotalMinor: order.subtotalMinor,
+    slottyFeeMinor: order.feeMinor,
+    processingFeeMinor: order.processingFeeMinor ?? 0,
+    grossChargedMinor: order.totalMinor,
     feeBearer: order.feeBearer,
     currency: order.currency,
     ticketCount: order.ticketCount,
@@ -29,17 +31,7 @@ export function toOrderResponse(order: OrderDocument, eventTitle?: string): Orde
     expiresAt: order.expiresAt,
     paidAt: order.paidAt,
     failureReason: order.failureReason,
-    settlementMode: order.settlementMode ?? null,
-    refundPolicy: {
-      type: policy.type,
-      refundDeadline: policy.refundDeadline ?? null,
-      summary:
-        policy.type === RefundPolicyType.NoRefunds
-          ? 'No refunds'
-          : policy.type === RefundPolicyType.FullRefund
-            ? 'Full refunds until the event starts'
-            : `Refunds available until ${formatLagosDate(policy.refundDeadline)}`,
-    },
+    refundPolicy: describeRefundPolicy(order.refundPolicy),
     createdAt: order.createdAt,
   };
 }

@@ -52,12 +52,30 @@ export class Order {
   @Prop({ type: [QuestionAnswerSchema], default: [] })
   answers!: QuestionAnswer[];
 
+  /** Ticket face value (API: ticketSubtotalMinor). */
   @Prop({ required: true, min: 0 }) subtotalMinor!: number;
+  /** Slotty's fee (commission), 5% by default, paid by the host or buyer per feeBearer; never refunded (API: slottyFeeMinor). */
   @Prop({ required: true, min: 0 }) feeMinor!: number;
+  /** Paystack processing fee charged to the buyer on top (estimate at local card rates); 0 when the host absorbs it. Never refunded. */
+  @Prop({ default: 0, min: 0 }) processingFeeMinor!: number;
+  /** What the buyer is charged (API: grossChargedMinor). */
   @Prop({ required: true, min: 0 }) totalMinor!: number;
-  /** Host earnings before refunds. Can be negative only if a host absorbs fees on free tickets. */
+  /** Paystack's actual processing fee, set when the payment is confirmed; deducted from the host; never refunded. */
+  @Prop({ type: Number }) paystackFeeMinor?: number | null;
+  /**
+   * Host allocation held in escrow (API: hostNetAllocationMinor):
+   * totalMinor - feeMinor - paystackFeeMinor once paid. Before payment it is the estimate without Paystack's fee.
+   */
   @Prop({ required: true }) hostNetMinor!: number;
   @Prop({ type: String, enum: FeeBearer, required: true }) feeBearer!: FeeBearer;
+  /** How the host's share was settled; set from Paystack's verification when paid. */
+  @Prop({ type: String, enum: SettlementMode, default: SettlementMode.Escrow }) settlementMode!: SettlementMode;
+  /**
+   * INSTANT only: what Paystack settled straight to the host's subaccount.
+   * Anything later refunded or lost in a dispute on this order is recovered
+   * from the host (see PayoutsService.balance).
+   */
+  @Prop({ default: 0, min: 0 }) directSettledMinor!: number;
   @Prop({ default: 'NGN' }) currency!: string;
   @Prop({ required: true, min: 1 }) ticketCount!: number;
 
@@ -83,13 +101,16 @@ export class Order {
 
   @Prop({ type: String }) paymentReference?: string | null;
 
-  /** Set when a paid order is fulfilled. See SettlementMode. Null for free and unpaid orders. */
-  @Prop({ type: String, enum: SettlementMode })
-  settlementMode?: SettlementMode | null;
+  /** Payment attempts allocated so far (atomic counter; attempt N uses reference "<reference>-N" for N > 1). */
+  @Prop({ type: Number }) paymentAttempts?: number;
 
-  /** Host subaccount (ACCT_...) the payment was split to, for DIRECT_SPLIT_SETTLED orders. */
-  @Prop({ type: String })
-  settlementSubaccountCode?: string | null;
+  /**
+   * First time the provider reported this order as paid (signed charge.success
+   * webhook or a successful verify), set before tickets are issued. An order
+   * with this set but not PAID is "stuck": charged, no tickets yet.
+   */
+  @Prop({ type: Date })
+  providerPaidAt?: Date | null;
 
   /**
    * Bumped inside every refund-request transaction for this order, so two
@@ -121,3 +142,10 @@ OrderSchema.index({ hostId: 1, status: 1, paidAt: -1 });
 OrderSchema.index({ status: 1, expiresAt: 1 });
 OrderSchema.index({ userId: 1, eventId: 1, status: 1 });
 OrderSchema.index({ 'buyer.email': 1 });
+// Admin order console: newest first, by status, and exact lookups.
+OrderSchema.index({ createdAt: -1 });
+OrderSchema.index({ paidAt: -1 }, { partialFilterExpression: { paidAt: { $type: 'date' } } });
+OrderSchema.index({ status: 1, createdAt: -1 });
+OrderSchema.index({ paymentReference: 1 }, { partialFilterExpression: { paymentReference: { $type: 'string' } } });
+OrderSchema.index({ 'buyer.phone': 1 }, { partialFilterExpression: { 'buyer.phone': { $type: 'string' } } });
+OrderSchema.index({ providerPaidAt: 1, status: 1 }, { partialFilterExpression: { providerPaidAt: { $type: 'date' } } });

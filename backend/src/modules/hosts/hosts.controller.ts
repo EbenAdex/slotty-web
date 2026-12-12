@@ -78,7 +78,7 @@ export class HostsController {
     summary: 'Link (or change) the settlement bank account',
     description:
       'Resolves the NUBAN with the bank via Paystack; the account name must match your legal, display or organisation name. ' +
-      'First account: a Paystack subaccount is created immediately (status LINKED) and paid ticket sales settle straight to it. ' +
+      'First account: a Paystack transfer recipient is created immediately (status LINKED); post-event payouts for all your events go to it. ' +
       'Replacing an existing account: status PENDING until an admin approves the change.',
   })
   @ApiEnvelope(BankChangeRequestResponseDto, { status: HttpStatus.CREATED })

@@ -20,6 +20,23 @@ export interface FeeSettings extends FeeRule {
 }
 
 export interface PayoutSettings {
+  /**
+   * Master switch for instant settlement: hosts an admin has opted in are
+   * paid by Paystack split at checkout (their share settles straight to their
+   * bank on Paystack's schedule, Slotty's fee to Slotty) instead of escrow.
+   * Off = every new payment goes to escrow, whatever the host's setting.
+   */
+  instantSettlementEnabled: boolean;
+  /**
+   * Share (percent) of an instant-settlement host's allocation that Slotty
+   * still holds in escrow until after the event, to cover refunds and
+   * charge-backs. The rest settles straight to the host.
+   */
+  instantReservePercent: number;
+  /** Eligibility: ended events a host needs before instant settlement can be turned on. */
+  instantMinEndedEvents: number;
+  /** Eligibility: max share (percent) of the host's paid orders that were refunded. */
+  instantMaxRefundRatePercent: number;
   /** Hours after an event ends before its earnings become available. */
   holdHoursAfterEventEnd: number;
   earlyPayoutsEnabled: boolean;
@@ -45,11 +62,33 @@ export interface ModerationSettings {
 export interface RefundSettings {
   /** Refunds at or above this amount require a second admin approval. */
   largeRefundThresholdMinor: number;
+  /**
+   * Fees (Slotty's commission + Paystack's fee) are never refunded on buyer requests.
+   * If true, buyers of a CANCELLED or SUSPENDED event get everything back and
+   * Slotty absorbs the fees; if false (default) they get the host allocation.
+   */
+  refundFeesOnCancellation: boolean;
+  /**
+   * Refunds are paid by the host. If true (default), Slotty gives up its
+   * commission on refunded tickets, so the host repays exactly what they were
+   * allocated for them. If false, the host repays the full ticket price.
+   */
+  waiveCommissionOnRefund: boolean;
+  /** Buyer-requested refunds the host confirms in-app are approved automatically when the host's escrow covers them (below the large-refund threshold). */
+  autoApproveHostConfirmed: boolean;
 }
 
 export interface CheckoutSettings {
   maxPendingOrdersPerBuyerPerEvent: number;
+  /** Platform cap on tickets in one order (each ticket type's own maxPerOrder still applies). */
+  maxTicketsPerOrder: number;
+  /** How long a checkout holds tickets while the buyer pays. Applies to new checkouts only. */
+  reservationHoldMinutes: number;
 }
+
+/** Safe bounds: under 5 minutes bank-transfer/USSD payers time out; over 20 enables hoarding. */
+export const RESERVATION_HOLD_MINUTES_RANGE = { min: 5, max: 20 } as const;
+export const MAX_TICKETS_PER_ORDER_RANGE = { min: 1, max: 100 } as const;
 
 export interface SettingsMap {
   fees: FeeSettings;
@@ -80,11 +119,19 @@ export class PlatformSettingsService {
         percentBps: d.feePercentBps,
         flatMinorPerPaidTicket: d.feeFlatMinor,
         flatMinorPerFreeTicket: 0,
-        defaultFeeBearer: FeeBearer.Buyer,
+        // Slotty's commission comes out of the host's sales; the buyer pays Paystack's fee.
+        defaultFeeBearer: FeeBearer.Host,
+        buyerPaysProcessingFee: true,
       },
       payouts: {
+        // Off until Paystack confirms the payout setup; Mode 1 (escrow) for everyone.
+        instantSettlementEnabled: false,
+        instantReservePercent: 20,
+        instantMinEndedEvents: 1,
+        instantMaxRefundRatePercent: 10,
         holdHoursAfterEventEnd: d.payoutHoldHours,
-        earlyPayoutsEnabled: true,
+        // Escrow: host money is payable only after the event ends. Admins can opt verified hosts in.
+        earlyPayoutsEnabled: false,
         earlyPayoutMaxPercent: 50,
         minimumPayoutMinor: 1_000_00,
       },
@@ -96,8 +143,15 @@ export class PlatformSettingsService {
         requireApprovalBeforePublish: d.requireEventApproval,
         requireApprovalForUnverifiedHosts: false,
       },
-      refunds: { largeRefundThresholdMinor: d.largeRefundThresholdMinor },
-      checkout: { maxPendingOrdersPerBuyerPerEvent: 2 },
+      refunds: { largeRefundThresholdMinor: d.largeRefundThresholdMinor, refundFeesOnCancellation: false, waiveCommissionOnRefund: true, autoApproveHostConfirmed: true },
+      checkout: {
+        maxPendingOrdersPerBuyerPerEvent: 2,
+        maxTicketsPerOrder: 50,
+        reservationHoldMinutes: Math.min(
+          RESERVATION_HOLD_MINUTES_RANGE.max,
+          Math.max(RESERVATION_HOLD_MINUTES_RANGE.min, Math.round(config.get('reservations', { infer: true }).ttlSeconds / 60)),
+        ),
+      },
     };
   }
 
@@ -105,9 +159,28 @@ export class PlatformSettingsService {
     const cached = this.cache.get(key);
     if (cached && cached.expiresAt > Date.now()) return cached.value as SettingsMap[K];
     const doc = await this.settingModel.findOne({ key }).lean().exec();
-    const value = { ...this.defaults[key], ...((doc?.value as Partial<SettingsMap[K]>) ?? {}) } as SettingsMap[K];
+    const value = this.merge(key, this.defaults[key], (doc?.value as Partial<SettingsMap[K]>) ?? {});
     this.cache.set(key, { value, expiresAt: Date.now() + CACHE_TTL_MS });
     return value;
+  }
+
+  /**
+   * Overlays `patch` on `base`, field by field:
+   *  - undefined is ignored (validated DTO instances carry undefined for every
+   *    field the client did not send; spreading them would erase settings);
+   *  - null is only accepted for fields whose default is null (nullable
+   *    settings such as "no cap"); for any other field it is ignored. This
+   *    also repairs documents where a partial update once stored nulls.
+   */
+  private merge<K extends SettingsKey>(key: K, base: SettingsMap[K], patch: Partial<SettingsMap[K]>): SettingsMap[K] {
+    const defaults = this.defaults[key] as unknown as Record<string, unknown>;
+    const result = { ...base } as Record<string, unknown>;
+    for (const [field, value] of Object.entries(patch as Record<string, unknown>)) {
+      if (value === undefined) continue;
+      if (value === null && defaults[field] !== null) continue;
+      result[field] = value;
+    }
+    return result as unknown as SettingsMap[K];
   }
 
   async getAll(): Promise<SettingsMap> {
@@ -118,7 +191,7 @@ export class PlatformSettingsService {
 
   async update<K extends SettingsKey>(key: K, patch: Partial<SettingsMap[K]>, actorId: string): Promise<SettingsMap[K]> {
     const before = await this.get(key);
-    const after = { ...before, ...patch } as SettingsMap[K];
+    const after = this.merge(key, before, patch);
     await this.settingModel.updateOne(
       { key },
       { $set: { value: after, updatedBy: new Types.ObjectId(actorId) } },

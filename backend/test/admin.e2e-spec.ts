@@ -91,11 +91,16 @@ describe('Admin, permissions, audit and finance controls (integration)', () => {
     await ctx.http.get(`/api/v1/orders/${reference}/status`).expect(200);
 
     const refund = await ctx.http.post(`/api/v1/orders/${reference}/refund-requests`).set(...bearer(buyer)).send({ reason: 'Cannot attend' }).expect(201);
-    expect(refund.body.data.amountMinor).toBe(checkout.body.data.order.totalMinor);
+    // The buyer gets the ticket price back; the host repays its allocation (Slotty waives its 5%).
+    expect(refund.body.data).toMatchObject({ amountMinor: 6_000_000, hostDeductionMinor: 5_700_000 });
 
     // Support has no refund rights.
     await ctx.http.post(`/api/v1/admin/refunds/${refund.body.data.id}/decision`).set(...bearer(support)).send({ decision: 'APPROVE' }).expect(403);
-    const first = await ctx.http.post(`/api/v1/admin/refunds/${refund.body.data.id}/decision`).set(...bearer(finance)).send({ decision: 'APPROVE' }).expect(200);
+    const first = await ctx.http
+      .post(`/api/v1/admin/refunds/${refund.body.data.id}/decision`)
+      .set(...bearer(finance))
+      .send({ decision: 'APPROVE', hostVerified: true, hostVerificationNote: 'Host confirmed by email', coverShortfall: true })
+      .expect(200);
     expect(first.body.data.status).toBe('AWAITING_SECOND_APPROVAL');
     expect(ctx.payments.refunds).toHaveLength(0);
 
@@ -131,7 +136,8 @@ describe('Admin, permissions, audit and finance controls (integration)', () => {
 
   it('computes payout balances from the ledger and blocks unauthorised payout approval', async () => {
     const balance = await ctx.http.get('/api/v1/host/payouts/balance').set(...bearer(host)).expect(200);
-    expect(balance.body.data.totalEarnedMinor).toBeGreaterThanOrEqual(0);
+    // A refund larger than the host's escrow (the large refund above, approved with coverShortfall) shows as a debt.
+    expect(balance.body.data.owedMinor).toBe(Math.max(0, -balance.body.data.totalEarnedMinor));
     // Earnings are held until after the event: nothing available yet.
     expect(balance.body.data.availableMinor).toBe(0);
     const res = await ctx.http.post('/api/v1/host/payouts').set(...bearer(host)).send({ amountMinor: 100_000_000 }).expect(422);

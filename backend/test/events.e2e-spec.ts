@@ -53,7 +53,7 @@ describe('Events (integration)', () => {
 
     const pub = await ctx.http.get(`/api/v1/events/${event.slug}`).expect(200);
     expect(pub.body.data.ticketTypes[0]).toMatchObject({ remaining: 50, saleState: 'ON_SALE' });
-    expect(pub.body.data.refundPolicy.summary).toMatch(/Full refunds/);
+    expect(pub.body.data.refundPolicy.summary).toMatch(/Refundable until the event starts/);
     expect(pub.body.data.seo.title).toContain('Afrobeats');
     expect(pub.body.data.ticketTypes[0]).not.toHaveProperty('soldCount');
     // No database internals in API responses.

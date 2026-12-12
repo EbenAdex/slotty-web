@@ -1649,6 +1649,21 @@
                 "GATE_STAFF_INVITE"
               ]
             }
+          },
+          {
+            "name": "joinSource",
+            "required": false,
+            "in": "query",
+            "description": "DIRECT_SIGNUP = email registration, code sign-in or Google",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "DIRECT_SIGNUP",
+                "TICKET_PURCHASE",
+                "HOST_SIGNUP",
+                "STAFF_INVITE"
+              ]
+            }
           }
         ],
         "responses": {
@@ -2926,6 +2941,208 @@
         ]
       }
     },
+    "/api/v1/admin/sessions": {
+      "get": {
+        "description": "Active (not expired or revoked) sessions of admin accounts, most recently used first.",
+        "operationId": "AdminAccess_sessions",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "order",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "desc",
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AdminSessionDto"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PaginationMetaDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Signed-in admin sessions",
+        "tags": [
+          "Admin - Settings"
+        ]
+      }
+    },
+    "/api/v1/admin/sessions/{sessionId}": {
+      "delete": {
+        "description": "Takes effect immediately: the next request with that session is rejected. Audit-logged.",
+        "operationId": "AdminAccess_revokeSession",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Revoke an admin session",
+        "tags": [
+          "Admin - Settings"
+        ]
+      }
+    },
     "/api/v1/admin/admins/{adminId}/reset-2fa": {
       "post": {
         "operationId": "AdminAccess_reset2fa",
@@ -3229,6 +3446,7 @@
     },
     "/api/v1/admin/audit-logs": {
       "get": {
+        "description": "Filter by actor (id or email), action, target and date range. Entries cannot be edited or deleted through any API.",
         "operationId": "AdminAudit_list",
         "parameters": [
           {
@@ -3304,6 +3522,35 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "actor",
+            "required": false,
+            "in": "query",
+            "description": "Actor email (exact)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Entries at or after this time",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Entries before this time",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -3367,7 +3614,7 @@
             "bearer": []
           }
         ],
-        "summary": "Audit log viewer",
+        "summary": "Audit log viewer (append-only)",
         "tags": [
           "Admin - Compliance"
         ]
@@ -3533,6 +3780,72 @@
       }
     },
     "/api/v1/admin/settings/fees": {
+      "get": {
+        "description": "percentBps is basis points (250 = 2.5%); flat amounts are kobo. Orders keep the fees they were charged, so changes affect new checkouts only.",
+        "operationId": "AdminSettings_feeSettings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Current fee settings",
+        "tags": [
+          "Admin - Settings"
+        ]
+      },
       "patch": {
         "operationId": "AdminSettings_fees",
         "parameters": [],
@@ -3604,6 +3917,148 @@
           }
         ],
         "summary": "Fee settings (percentage + flat, who pays, free events)",
+        "tags": [
+          "Admin - Settings"
+        ]
+      }
+    },
+    "/api/v1/admin/settings/checkout": {
+      "get": {
+        "operationId": "AdminSettings_checkoutSettings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Current checkout settings (max tickets per order, hold minutes, pending-order limit)",
+        "tags": [
+          "Admin - Settings"
+        ]
+      },
+      "patch": {
+        "operationId": "AdminSettings_checkout",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Checkout anti-hoarding limits",
         "tags": [
           "Admin - Settings"
         ]
@@ -3912,83 +4367,6 @@
           }
         ],
         "summary": "Large refund (second approval) threshold",
-        "tags": [
-          "Admin - Settings"
-        ]
-      }
-    },
-    "/api/v1/admin/settings/checkout": {
-      "patch": {
-        "operationId": "AdminSettings_checkout",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CheckoutSettingsDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "success",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "success": {
-                      "type": "boolean",
-                      "example": true
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "OK"
-                    },
-                    "data": {
-                      "type": "object",
-                      "nullable": true,
-                      "example": null
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid access token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Authenticated but not allowed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Checkout anti-hoarding limits",
         "tags": [
           "Admin - Settings"
         ]
@@ -4364,7 +4742,7 @@
     },
     "/api/v1/hosts/me/bank-account": {
       "post": {
-        "description": "Resolves the NUBAN with the bank via Paystack; the account name must match your legal, display or organisation name. First account: a Paystack subaccount is created immediately (status LINKED) and paid ticket sales settle straight to it. Replacing an existing account: status PENDING until an admin approves the change.",
+        "description": "Resolves the NUBAN with the bank via Paystack; the account name must match your legal, display or organisation name. First account: a Paystack transfer recipient is created immediately (status LINKED); post-event payouts for all your events go to it. Replacing an existing account: status PENDING until an admin approves the change.",
         "operationId": "Hosts_requestBankChange",
         "parameters": [],
         "requestBody": {
@@ -5185,6 +5563,90 @@
           }
         ],
         "summary": "Update a city",
+        "tags": [
+          "Admin - Site content"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminSiteContent_removeCity",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a city (deactivates it instead if any event uses it)",
         "tags": [
           "Admin - Site content"
         ]
@@ -6236,7 +6698,7 @@
     },
     "/api/v1/host/events/{eventId}/publish": {
       "post": {
-        "description": "Events with any paid ticket type (priceMinor > 0) require a linked settlement bank account (Paystack subaccount, see POST /hosts/me/bank-account); otherwise 422 PAYOUT_ACCOUNT_REQUIRED. Free events publish without one.",
+        "description": "Events with any paid ticket type (priceMinor > 0) require a linked payout bank account (see POST /hosts/me/bank-account); otherwise 422 PAYOUT_ACCOUNT_REQUIRED. Free events publish without one.",
         "operationId": "HostEvents_publish",
         "parameters": [
           {
@@ -7041,7 +7503,7 @@
     },
     "/api/v1/checkout": {
       "post": {
-        "description": "Reserves tickets for 10 minutes and returns Paystack payment instructions. Free orders are confirmed immediately. Prices and fees are computed on the server. Send an Idempotency-Key header so retries never create duplicate orders. Paid orders are split at Paystack: the host's subaccount receives the ticket face value and Slotty's service fee (feeMinor) is sent as a flat transaction_charge, with Slotty bearing the Paystack gateway fee.",
+        "description": "Reserves tickets for the checkout hold time (admin setting, default 10 minutes; see order.expiresAt) and returns Paystack payment instructions. Free orders are confirmed immediately. Prices and fees are computed on the server. Send an Idempotency-Key header so retries never create duplicate orders. The buyer pays the ticket price plus Slotty's 3.5% service fee. The payment settles to Slotty; the host allocation (ticket price - Paystack's fee) is held in escrow for the event and paid out after it ends.",
         "operationId": "Orders_startCheckout",
         "parameters": [
           {
@@ -7566,6 +8028,245 @@
         "summary": "Cancel an unpaid order and release its tickets",
         "tags": [
           "Checkout & Orders"
+        ]
+      }
+    },
+    "/api/v1/admin/orders": {
+      "get": {
+        "description": "Newest first. `search` is an exact match on order reference, payment reference, buyer email or phone.",
+        "operationId": "AdminOrders_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "order",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "desc",
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "STUCK_NO_TICKET: Paystack reported the buyer as charged but no tickets were issued",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "STUCK_NO_TICKET",
+                "PENDING",
+                "AWAITING_PAYMENT",
+                "PAID",
+                "FAILED",
+                "EXPIRED",
+                "PARTIALLY_REFUNDED",
+                "REFUNDED",
+                "CANCELLED"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Exact match on order reference (SLT-...), payment reference, buyer email or buyer phone. Partial matches are not supported (they cannot use indexes at scale).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AdminOrderDto"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PaginationMetaDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Orders, with a filter for stuck payments (charged, no tickets)",
+        "tags": [
+          "Admin - Finance"
+        ]
+      }
+    },
+    "/api/v1/admin/orders/{orderId}/reconcile": {
+      "post": {
+        "description": "Checks each payment attempt with Paystack. If one was paid, tickets are issued and the confirmation (QR) email is sent; if tickets can no longer be issued, an automatic refund is queued. Safe to repeat. Audit-logged with the note.",
+        "operationId": "AdminOrders_reconcile",
+        "parameters": [
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ReconcileResultDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Re-verify an order with Paystack and issue missing tickets",
+        "tags": [
+          "Admin - Finance"
         ]
       }
     },
@@ -9515,6 +10216,233 @@
         ]
       }
     },
+    "/api/v1/host/refunds": {
+      "get": {
+        "description": "Filter by status=REQUESTED for requests waiting for my confirmation.",
+        "operationId": "HostRefunds_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "order",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "desc",
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "REQUESTED",
+                "AWAITING_SECOND_APPROVAL",
+                "APPROVED",
+                "PROCESSING",
+                "PROCESSED",
+                "REJECTED",
+                "FAILED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RefundResponseDto"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PaginationMetaDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Refund requests and refunds for my events",
+        "tags": [
+          "Host - Refunds"
+        ]
+      }
+    },
+    "/api/v1/host/refunds/{refundId}/confirm": {
+      "post": {
+        "description": "Refunds are paid from your escrow. If your escrow covers it (and it is below the large-refund threshold) it is approved immediately; otherwise an admin reviews it.",
+        "operationId": "HostRefunds_confirm",
+        "parameters": [
+          {
+            "name": "refundId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HostRefundConfirmDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/RefundResponseDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Confirm a buyer's refund request",
+        "tags": [
+          "Host - Refunds"
+        ]
+      }
+    },
     "/api/v1/admin/refunds": {
       "get": {
         "operationId": "AdminRefunds_list",
@@ -10402,6 +11330,195 @@
           }
         ],
         "summary": "Approve (triggers bank transfer) or reject a payout",
+        "tags": [
+          "Admin - Finance"
+        ]
+      }
+    },
+    "/api/v1/admin/payouts/{payoutId}/approve": {
+      "post": {
+        "description": "Re-checks the released escrow first; fails with 409 if refunds since the request reduced it below the payout.",
+        "operationId": "AdminPayouts_approve",
+        "parameters": [
+          {
+            "name": "payoutId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayoutNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PayoutDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with current state (e.g. sold out, duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Approve a payout: transfers it by Paystack to the host's transfer recipient",
+        "tags": [
+          "Admin - Finance"
+        ]
+      }
+    },
+    "/api/v1/admin/payouts/{payoutId}/reject": {
+      "post": {
+        "operationId": "AdminPayouts_reject",
+        "parameters": [
+          {
+            "name": "payoutId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayoutNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PayoutDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with current state (e.g. sold out, duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reject a payout (the amount stays in the host balance)",
         "tags": [
           "Admin - Finance"
         ]
@@ -11316,6 +12433,240 @@
         ]
       }
     },
+    "/api/v1/admin/privacy/consents": {
+      "get": {
+        "description": "Each grant or withdrawal is a separate record, so this is the full consent history.",
+        "operationId": "AdminPrivacy_consents",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "order",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "desc",
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "userId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "email",
+            "required": false,
+            "in": "query",
+            "description": "User email (exact)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ANALYTICS",
+                "MARKETING",
+                "TERMS_OF_SERVICE",
+                "PRIVACY_POLICY"
+              ]
+            }
+          },
+          {
+            "name": "granted",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AdminConsentDto"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PaginationMetaDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Consent records, newest first",
+        "tags": [
+          "Admin - Compliance"
+        ]
+      }
+    },
+    "/api/v1/admin/privacy/export/{userId}": {
+      "get": {
+        "operationId": "AdminPrivacy_exportUser",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Export a user's personal data (same as /admin/data-requests/users/{userId}/export; audit-logged)",
+        "tags": [
+          "Admin - Compliance"
+        ]
+      }
+    },
     "/api/v1/analytics/pageview": {
       "post": {
         "operationId": "Analytics_pageView",
@@ -11878,9 +13229,1785 @@
         ]
       }
     },
+    "/api/v1/admin/disputes": {
+      "get": {
+        "operationId": "AdminDisputes_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "order",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "desc",
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "OPEN = any status except RESOLVED (soonest due first)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "AWAITING_MERCHANT_FEEDBACK",
+                "AWAITING_BANK_FEEDBACK",
+                "PENDING",
+                "RESOLVED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AdminDisputeDto"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PaginationMetaDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Paystack charge-backs (OPEN shows the soonest evidence deadline first)",
+        "tags": [
+          "Admin - Finance"
+        ]
+      }
+    },
+    "/api/v1/admin/disputes/sync": {
+      "post": {
+        "description": "Also runs automatically for the last 3 days every 10 minutes.",
+        "operationId": "AdminDisputes_sync",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/DisputeSyncResultDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Pull disputes from Paystack (last 90 days)",
+        "tags": [
+          "Admin - Finance"
+        ]
+      }
+    },
+    "/api/v1/admin/disputes/{id}": {
+      "get": {
+        "operationId": "AdminDisputes_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AdminDisputeDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One dispute",
+        "tags": [
+          "Admin - Finance"
+        ]
+      }
+    },
+    "/api/v1/admin/disputes/{id}/evidence": {
+      "post": {
+        "description": "Builds the service details from Slotty records (tickets issued and emailed, gate check-ins, refund policy) and adds your note. Only while Paystack is awaiting merchant feedback. Audit-logged.",
+        "operationId": "AdminDisputes_evidence",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisputeEvidenceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AdminDisputeDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with current state (e.g. sold out, duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Request understood but cannot be processed in the current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Submit evidence to Paystack",
+        "tags": [
+          "Admin - Finance"
+        ]
+      }
+    },
+    "/api/v1/admin/privacy/breaches": {
+      "get": {
+        "operationId": "AdminBreaches_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "order",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "desc",
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/BreachDto"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PaginationMetaDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Data-breach register (open first, nearest NDPC deadline first)",
+        "tags": [
+          "Admin - Compliance"
+        ]
+      },
+      "post": {
+        "description": "Starts the 72-hour NDPC clock from detectedAt and emails every super admin.",
+        "operationId": "AdminBreaches_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBreachDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/BreachDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record a personal data breach",
+        "tags": [
+          "Admin - Compliance"
+        ]
+      }
+    },
+    "/api/v1/admin/privacy/breaches/{id}/notes": {
+      "post": {
+        "operationId": "AdminBreaches_note",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BreachNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/BreachDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Append a note (breach records are never edited)",
+        "tags": [
+          "Admin - Compliance"
+        ]
+      }
+    },
+    "/api/v1/admin/privacy/breaches/{id}/ndpc-notified": {
+      "post": {
+        "operationId": "AdminBreaches_ndpcNotified",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NdpcNotifiedDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/BreachDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with current state (e.g. sold out, duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record that the NDPC was notified",
+        "tags": [
+          "Admin - Compliance"
+        ]
+      }
+    },
+    "/api/v1/admin/privacy/breaches/{id}/close": {
+      "post": {
+        "description": "Requires the NDPC notification to be recorded, or ndpcNotRequiredReason.",
+        "operationId": "AdminBreaches_close",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseBreachDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/BreachDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with current state (e.g. sold out, duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Request understood but cannot be processed in the current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Close a breach",
+        "tags": [
+          "Admin - Compliance"
+        ]
+      }
+    },
+    "/api/v1/support/messages": {
+      "post": {
+        "description": "Emails the sender a reference. Rate-limited per IP and per email address.",
+        "operationId": "Support_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSupportMessageDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SupportReceiptDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or business rule violated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Send a complaint or contact message (guests welcome)",
+        "tags": [
+          "Support"
+        ]
+      }
+    },
+    "/api/v1/admin/complaints": {
+      "get": {
+        "operationId": "AdminComplaints_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "order",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "desc",
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "NEW",
+                "ACKNOWLEDGED",
+                "RESOLVED"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Exact reference (SUP-...), order reference or reporter email",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SupportTicketDto"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PaginationMetaDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Complaints (filter status=NEW for the oldest unhandled first)",
+        "tags": [
+          "Admin - Support"
+        ]
+      }
+    },
+    "/api/v1/admin/complaints/{id}/acknowledge": {
+      "post": {
+        "operationId": "AdminComplaints_acknowledge",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupportAcknowledgeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SupportTicketDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with current state (e.g. sold out, duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Acknowledge a complaint (optionally with a first reply)",
+        "tags": [
+          "Admin - Support"
+        ]
+      }
+    },
+    "/api/v1/admin/complaints/{id}/respond": {
+      "post": {
+        "operationId": "AdminComplaints_respond",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupportRespondDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SupportTicketDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with current state (e.g. sold out, duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reply to the reporter by email",
+        "tags": [
+          "Admin - Support"
+        ]
+      }
+    },
+    "/api/v1/admin/complaints/{id}/resolve": {
+      "post": {
+        "operationId": "AdminComplaints_resolve",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SupportTicketDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with current state (e.g. sold out, duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Resolve a complaint (the note is emailed to the reporter)",
+        "tags": [
+          "Admin - Support"
+        ]
+      }
+    },
+    "/api/v1/admin/contact-messages": {
+      "get": {
+        "operationId": "AdminContactMessages_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "order",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "desc",
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "NEW",
+                "ACKNOWLEDGED",
+                "RESOLVED"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Exact reference (SUP-...), order reference or reporter email",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SupportTicketDto"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PaginationMetaDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Contact messages",
+        "tags": [
+          "Admin - Support"
+        ]
+      }
+    },
+    "/api/v1/admin/contact-messages/{id}/respond": {
+      "post": {
+        "operationId": "AdminContactMessages_respond",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupportRespondDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SupportTicketDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with current state (e.g. sold out, duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reply to the sender by email",
+        "tags": [
+          "Admin - Support"
+        ]
+      }
+    },
+    "/api/v1/admin/contact-messages/{id}/resolve": {
+      "post": {
+        "operationId": "AdminContactMessages_resolve",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SupportTicketDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with current state (e.g. sold out, duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Close a contact message",
+        "tags": [
+          "Admin - Support"
+        ]
+      }
+    },
     "/api/v1/host/events/{eventId}/cancel": {
       "post": {
-        "description": "Stops sales, refunds every paid order in full and notifies ticket holders.",
+        "description": "Stops sales, refunds every paid order from the event escrow and notifies ticket holders.",
         "operationId": "HostEventLifecycle_cancel",
         "parameters": [
           {
@@ -12304,6 +15431,103 @@
           }
         ],
         "summary": "Suspend a host: account, payouts and live events (with refunds)",
+        "tags": [
+          "Admin - Events"
+        ]
+      }
+    },
+    "/api/v1/admin/hosts/{hostId}/unsuspend": {
+      "post": {
+        "description": "Restores sign-in and payouts. Events suspended with the host stay suspended; lift them one by one with /admin/events/{eventId}/unsuspend.",
+        "operationId": "AdminEventLifecycle_unsuspendHost",
+        "parameters": [
+          {
+            "name": "hostId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with current state (e.g. sold out, duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Lift a host suspension",
         "tags": [
           "Admin - Events"
         ]
@@ -12950,6 +16174,37 @@
           "uniqueVisitors"
         ]
       },
+      "DailySeriesPointDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "example": "2026-11-09",
+            "description": "Calendar day in Africa/Lagos"
+          },
+          "grossSalesMinor": {
+            "type": "number",
+            "description": "Total paid by buyers for orders paid that day (kobo)"
+          },
+          "feeRevenueMinor": {
+            "type": "number",
+            "description": "Slotty service fees on those orders (kobo)"
+          },
+          "ordersPaid": {
+            "type": "number"
+          },
+          "newSignups": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "date",
+          "grossSalesMinor",
+          "feeRevenueMinor",
+          "ordersPaid",
+          "newSignups"
+        ]
+      },
       "PendingItemsDto": {
         "type": "object",
         "properties": {
@@ -12970,6 +16225,20 @@
           },
           "dataRequests": {
             "type": "number"
+          },
+          "disputesAwaitingEvidence": {
+            "type": "number",
+            "description": "Disputes awaiting evidence from Slotty"
+          },
+          "breachesAwaitingNdpc": {
+            "type": "number",
+            "description": "Open data breaches the NDPC has not been notified of"
+          },
+          "newComplaints": {
+            "type": "number"
+          },
+          "newContactMessages": {
+            "type": "number"
           }
         },
         "required": [
@@ -12978,7 +16247,11 @@
           "reportedEvents",
           "refundRequests",
           "approvals",
-          "dataRequests"
+          "dataRequests",
+          "disputesAwaitingEvidence",
+          "breachesAwaitingNdpc",
+          "newComplaints",
+          "newContactMessages"
         ]
       },
       "AdminDashboardDto": {
@@ -13020,7 +16293,32 @@
             "type": "number"
           },
           "refundedMinor": {
-            "type": "number"
+            "type": "number",
+            "description": "Refunded amounts recorded on orders (includes refunds still in progress)"
+          },
+          "issuedRefundsMinor": {
+            "type": "number",
+            "description": "Money Paystack has actually returned to buyers (refunds PROCESSED), kobo"
+          },
+          "soldOutEvents": {
+            "type": "number",
+            "description": "Events currently sold out and not yet ended"
+          },
+          "anonymousVisitorsTotal": {
+            "type": "number",
+            "description": "Sum of daily unique (consenting, anonymous) visitors over the period. Visitors are deliberately not tracked across days, so this counts visitor-days, not people."
+          },
+          "dailySeries": {
+            "description": "One point per Lagos day for the requested period (default 30 days)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DailySeriesPointDto"
+            }
+          },
+          "generatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "When the sales, ticket and event figures were computed (cached up to 60 s). User counts and pending queues are always live."
           },
           "pending": {
             "$ref": "#/components/schemas/PendingItemsDto"
@@ -13037,6 +16335,11 @@
           "grossSalesMinor",
           "slottyFeeRevenueMinor",
           "refundedMinor",
+          "issuedRefundsMinor",
+          "soldOutEvents",
+          "anonymousVisitorsTotal",
+          "dailySeries",
+          "generatedAt",
           "pending"
         ]
       },
@@ -13091,7 +16394,17 @@
               "HOST_SIGNUP",
               "GATE_STAFF_INVITE"
             ],
-            "description": "How they joined"
+            "description": "How they joined (detailed)"
+          },
+          "joinSource": {
+            "type": "string",
+            "enum": [
+              "DIRECT_SIGNUP",
+              "TICKET_PURCHASE",
+              "HOST_SIGNUP",
+              "STAFF_INVITE"
+            ],
+            "description": "How they joined (grouped)"
           },
           "createdAt": {
             "format": "date-time",
@@ -13102,6 +16415,14 @@
           },
           "eventsHosted": {
             "type": "number"
+          },
+          "ordersCount": {
+            "type": "number",
+            "description": "Paid orders (including later refunded ones)"
+          },
+          "totalSpentMinor": {
+            "type": "number",
+            "description": "Total paid minus amounts refunded, kobo"
           }
         },
         "required": [
@@ -13109,9 +16430,12 @@
           "status",
           "roles",
           "joinedVia",
+          "joinSource",
           "createdAt",
           "ticketsBought",
-          "eventsHosted"
+          "eventsHosted",
+          "ordersCount",
+          "totalSpentMinor"
         ]
       },
       "AdminOrderSummaryDto": {
@@ -13213,7 +16537,17 @@
               "HOST_SIGNUP",
               "GATE_STAFF_INVITE"
             ],
-            "description": "How they joined"
+            "description": "How they joined (detailed)"
+          },
+          "joinSource": {
+            "type": "string",
+            "enum": [
+              "DIRECT_SIGNUP",
+              "TICKET_PURCHASE",
+              "HOST_SIGNUP",
+              "STAFF_INVITE"
+            ],
+            "description": "How they joined (grouped)"
           },
           "createdAt": {
             "format": "date-time",
@@ -13224,6 +16558,14 @@
           },
           "eventsHosted": {
             "type": "number"
+          },
+          "ordersCount": {
+            "type": "number",
+            "description": "Paid orders (including later refunded ones)"
+          },
+          "totalSpentMinor": {
+            "type": "number",
+            "description": "Total paid minus amounts refunded, kobo"
           },
           "lastLoginAt": {
             "format": "date-time",
@@ -13255,9 +16597,12 @@
           "status",
           "roles",
           "joinedVia",
+          "joinSource",
           "createdAt",
           "ticketsBought",
           "eventsHosted",
+          "ordersCount",
+          "totalSpentMinor",
           "recentOrders",
           "hostedEvents"
         ]
@@ -13297,11 +16642,17 @@
           "accountName": {
             "type": "string"
           },
+          "recipientCode": {
+            "type": "string",
+            "nullable": true,
+            "example": "RCP_2x5j67tnnw1t98k",
+            "description": "Paystack transfer recipient that payouts go to"
+          },
           "subaccountCode": {
             "type": "string",
             "nullable": true,
-            "example": "ACCT_8f4k1eq7ml0rlc7",
-            "description": "Paystack subaccount ticket sales settle to"
+            "example": "ACCT_8f4s1eq7ml6rlzj",
+            "description": "Paystack settlement subaccount (instant settlement only)"
           },
           "verifiedAt": {
             "format": "date-time",
@@ -13364,11 +16715,11 @@
               }
             ]
           },
-          "subaccountCode": {
+          "recipientCode": {
             "type": "string",
             "nullable": true,
-            "example": "ACCT_8f4k1eq7ml0rlc7",
-            "description": "Linked Paystack subaccount; required to publish paid events"
+            "example": "RCP_2x5j67tnnw1t98k",
+            "description": "Payout transfer recipient; a linked bank account is required to publish paid events"
           },
           "accountName": {
             "type": "string",
@@ -13386,6 +16737,10 @@
           "earlyPayoutEnabled": {
             "type": "boolean"
           },
+          "instantSettlement": {
+            "type": "boolean",
+            "description": "Instant settlement: the host's share of each sale settles straight to their bank (Paystack schedule, usually next business day) instead of escrow"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -13400,6 +16755,7 @@
           "socials",
           "maxCapacityPerTicketType",
           "earlyPayoutEnabled",
+          "instantSettlement",
           "createdAt"
         ]
       },
@@ -13431,6 +16787,14 @@
           },
           "earlyPayoutEnabled": {
             "type": "boolean"
+          },
+          "instantSettlement": {
+            "type": "boolean",
+            "description": "Instant settlement: sales are split at checkout and the host share settles straight to their bank (Paystack schedule). Requires a verified host with a linked bank account."
+          },
+          "note": {
+            "type": "string",
+            "description": "Reason for the change (audit log)"
           }
         }
       },
@@ -13460,6 +16824,7 @@
                 "reports:manage",
                 "hosts:verify",
                 "capacity:review",
+                "orders:manage",
                 "finance:read",
                 "refunds:manage",
                 "refunds:second-approve",
@@ -13470,7 +16835,10 @@
                 "content:manage",
                 "roles:manage",
                 "audit:read",
-                "data-requests:manage"
+                "data-requests:manage",
+                "disputes:manage",
+                "support:manage",
+                "breaches:manage"
               ]
             }
           },
@@ -13512,6 +16880,7 @@
                 "reports:manage",
                 "hosts:verify",
                 "capacity:review",
+                "orders:manage",
                 "finance:read",
                 "refunds:manage",
                 "refunds:second-approve",
@@ -13522,7 +16891,10 @@
                 "content:manage",
                 "roles:manage",
                 "audit:read",
-                "data-requests:manage"
+                "data-requests:manage",
+                "disputes:manage",
+                "support:manage",
+                "breaches:manage"
               ]
             }
           }
@@ -13556,6 +16928,7 @@
                 "reports:manage",
                 "hosts:verify",
                 "capacity:review",
+                "orders:manage",
                 "finance:read",
                 "refunds:manage",
                 "refunds:second-approve",
@@ -13566,7 +16939,10 @@
                 "content:manage",
                 "roles:manage",
                 "audit:read",
-                "data-requests:manage"
+                "data-requests:manage",
+                "disputes:manage",
+                "support:manage",
+                "breaches:manage"
               ]
             }
           }
@@ -13642,6 +17018,77 @@
             "type": "boolean"
           }
         }
+      },
+      "AdminSessionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "roleKeys": {
+            "example": [
+              "SUPER_ADMIN"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ip": {
+            "type": "string",
+            "nullable": true
+          },
+          "userAgent": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "mfaVerified": {
+            "type": "boolean",
+            "description": "Two-factor verified within the last 12 hours (admin routes allowed)"
+          },
+          "mfaVerifiedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "The session making this request"
+          }
+        },
+        "required": [
+          "id",
+          "userId",
+          "roleKeys",
+          "createdAt",
+          "mfaVerified",
+          "expiresAt",
+          "current"
+        ]
       },
       "ApprovalDto": {
         "type": "object",
@@ -13735,6 +17182,26 @@
           "actorType": {
             "type": "string"
           },
+          "actorName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Resolved when the log is read; empty for erased (NDPA) accounts"
+          },
+          "actorEmail": {
+            "type": "string",
+            "nullable": true
+          },
+          "actorRole": {
+            "type": "string",
+            "nullable": true,
+            "example": "SUPER_ADMIN",
+            "description": "Admin role keys (comma-separated), USER or SYSTEM"
+          },
+          "entityLabel": {
+            "type": "string",
+            "nullable": true,
+            "description": "Readable label for the target (event title, order reference, user name...)"
+          },
           "action": {
             "type": "string"
           },
@@ -13820,8 +17287,8 @@
         "properties": {
           "percentBps": {
             "type": "number",
-            "example": 250,
-            "description": "Percentage fee in basis points (250 = 2.5%)"
+            "example": 500,
+            "description": "Slotty commission in basis points (500 = 5%)"
           },
           "flatMinorPerPaidTicket": {
             "type": "number",
@@ -13838,13 +17305,34 @@
             "enum": [
               "HOST",
               "BUYER"
-            ]
+            ],
+            "description": "Who pays the Slotty commission on new events (HOST = deducted from sales)"
+          },
+          "buyerPaysProcessingFee": {
+            "type": "boolean",
+            "description": "Buyer pays the Paystack processing fee on top (true) or it comes out of the host share (false)"
           }
         }
       },
       "PayoutSettingsDto": {
         "type": "object",
         "properties": {
+          "instantSettlementEnabled": {
+            "type": "boolean",
+            "description": "Master switch for instant (split) settlement to opted-in hosts"
+          },
+          "instantReservePercent": {
+            "type": "number",
+            "description": "Percent of an instant host allocation held in escrow until after the event (refund/charge-back reserve)"
+          },
+          "instantMinEndedEvents": {
+            "type": "number",
+            "description": "Eligibility: ended events needed before instant settlement"
+          },
+          "instantMaxRefundRatePercent": {
+            "type": "number",
+            "description": "Eligibility: max percent of paid orders refunded"
+          },
           "holdHoursAfterEventEnd": {
             "type": "number"
           },
@@ -13888,6 +17376,18 @@
           "largeRefundThresholdMinor": {
             "type": "number",
             "description": "Refunds at or above this (kobo) need a second admin"
+          },
+          "refundFeesOnCancellation": {
+            "type": "boolean",
+            "description": "Cancelled/suspended events: refund fees too (Slotty absorbs them). Default false."
+          },
+          "waiveCommissionOnRefund": {
+            "type": "boolean",
+            "description": "Slotty gives up its commission on refunded tickets, so hosts repay only what they were allocated. Default true."
+          },
+          "autoApproveHostConfirmed": {
+            "type": "boolean",
+            "description": "Auto-approve buyer refunds the host confirms in-app when escrow covers them (below the large-refund threshold). Default true."
           }
         }
       },
@@ -13895,7 +17395,23 @@
         "type": "object",
         "properties": {
           "maxPendingOrdersPerBuyerPerEvent": {
-            "type": "number"
+            "type": "number",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "maxTicketsPerOrder": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 100,
+            "example": 50,
+            "description": "Platform cap on tickets per order; each ticket type maxPerOrder still applies"
+          },
+          "reservationHoldMinutes": {
+            "type": "number",
+            "minimum": 5,
+            "maximum": 20,
+            "example": 10,
+            "description": "Minutes a checkout holds tickets while the buyer pays. New checkouts only."
           }
         }
       },
@@ -13997,7 +17513,7 @@
               "LINKED",
               "PENDING"
             ],
-            "description": "LINKED: first bank account, subaccount created and active now. PENDING: replaces an existing account; applies after admin approval."
+            "description": "LINKED: first bank account, transfer recipient created and active now. PENDING: replaces an existing account; applies after admin approval."
           },
           "approvalId": {
             "type": "string",
@@ -14018,11 +17534,11 @@
             "type": "boolean",
             "description": "Whether the bank account name matches the host legal, display or organisation name"
           },
-          "subaccountCode": {
+          "recipientCode": {
             "type": "string",
             "nullable": true,
-            "example": "ACCT_8f4k1eq7ml0rlc7",
-            "description": "Paystack subaccount code (set when status is LINKED)"
+            "example": "RCP_2x5j67tnnw1t98k",
+            "description": "Paystack transfer recipient (set when status is LINKED)"
           }
         },
         "required": [
@@ -14509,8 +18025,16 @@
               "FULL_REFUND"
             ]
           },
+          "refundable": {
+            "type": "boolean",
+            "description": "false for NO_REFUNDS (NON_REFUNDABLE)"
+          },
           "refundDeadline": {
             "type": "object",
+            "nullable": true
+          },
+          "refundCutoffHours": {
+            "type": "number",
             "nullable": true
           },
           "summary": {
@@ -14520,6 +18044,7 @@
         },
         "required": [
           "type",
+          "refundable",
           "summary"
         ]
       },
@@ -15103,15 +18628,25 @@
           "type": {
             "type": "string",
             "enum": [
+              "REFUNDABLE",
+              "NON_REFUNDABLE",
               "NO_REFUNDS",
               "UNTIL_DATE",
               "FULL_REFUND"
-            ]
+            ],
+            "description": "REFUNDABLE (= FULL_REFUND) or NON_REFUNDABLE (= NO_REFUNDS); UNTIL_DATE uses refundDeadline. Fees are never refunded."
           },
           "refundDeadline": {
             "format": "date-time",
             "type": "string",
             "description": "Required for UNTIL_DATE"
+          },
+          "refundCutoffHours": {
+            "type": "number",
+            "example": 48,
+            "minimum": 0,
+            "maximum": 720,
+            "description": "REFUNDABLE only: requests close this many hours before the event starts (default 0 = at the start)"
           }
         },
         "required": [
@@ -15524,11 +19059,27 @@
           },
           "feeMinor": {
             "type": "number",
-            "description": "Slotty service fee"
+            "description": "Slotty fee (5% commission by default; paid by the host when feeBearer is HOST, so not added to the buyer total)"
           },
           "totalMinor": {
             "type": "number",
             "description": "Amount the buyer pays"
+          },
+          "ticketSubtotalMinor": {
+            "type": "number",
+            "description": "Ticket face value (same as subtotalMinor)"
+          },
+          "slottyFeeMinor": {
+            "type": "number",
+            "description": "Slotty fee, non-refundable (same as feeMinor)"
+          },
+          "processingFeeMinor": {
+            "type": "number",
+            "description": "Payment processing (Paystack) fee added to the buyer total, non-refundable. 0 when the host absorbs it."
+          },
+          "grossChargedMinor": {
+            "type": "number",
+            "description": "What the buyer was charged (same as totalMinor)"
           },
           "feeBearer": {
             "type": "string",
@@ -15559,15 +19110,6 @@
             "type": "object",
             "nullable": true
           },
-          "settlementMode": {
-            "type": "string",
-            "enum": [
-              "DIRECT_SPLIT_SETTLED",
-              "PLATFORM_BALANCE"
-            ],
-            "nullable": true,
-            "description": "DIRECT_SPLIT_SETTLED: face value settled straight to the host subaccount at Paystack. PLATFORM_BALANCE: settled to Slotty (legacy). Null for free or unpaid orders."
-          },
           "refundPolicy": {
             "$ref": "#/components/schemas/RefundPolicyResponseDto"
           },
@@ -15586,6 +19128,10 @@
           "subtotalMinor",
           "feeMinor",
           "totalMinor",
+          "ticketSubtotalMinor",
+          "slottyFeeMinor",
+          "processingFeeMinor",
+          "grossChargedMinor",
           "feeBearer",
           "currency",
           "ticketCount",
@@ -15759,6 +19305,177 @@
           "reference",
           "status",
           "ticketCount"
+        ]
+      },
+      "AdminOrderDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "orderReference": {
+            "type": "string",
+            "example": "SLT-7K3M9QX2AB"
+          },
+          "paymentReference": {
+            "type": "string",
+            "nullable": true
+          },
+          "eventTitle": {
+            "type": "string",
+            "nullable": true
+          },
+          "buyerEmail": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string",
+            "nullable": true,
+            "example": "card",
+            "description": "Paystack channel (card, bank, ussd, bank_transfer...). No card numbers are ever stored."
+          },
+          "amountMinor": {
+            "type": "number",
+            "description": "What the buyer paid (kobo)"
+          },
+          "feeMinor": {
+            "type": "number",
+            "description": "Slotty service fee (kobo)"
+          },
+          "ticketCount": {
+            "type": "number"
+          },
+          "ticketsIssued": {
+            "type": "number",
+            "description": "Tickets actually issued for this order"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "STUCK_NO_TICKET",
+              "PENDING",
+              "AWAITING_PAYMENT",
+              "PAID",
+              "FAILED",
+              "EXPIRED",
+              "PARTIALLY_REFUNDED",
+              "REFUNDED",
+              "CANCELLED"
+            ],
+            "description": "Order status, or STUCK_NO_TICKET when charged without tickets"
+          },
+          "ticketSubtotalMinor": {
+            "type": "number",
+            "description": "Ticket face value"
+          },
+          "slottyFeeMinor": {
+            "type": "number",
+            "description": "Slotty fee / commission (non-refundable)"
+          },
+          "processingFeeMinor": {
+            "type": "number",
+            "description": "Processing fee the buyer paid on top to cover Paystack (estimate at checkout)"
+          },
+          "paystackFeeMinor": {
+            "type": "number",
+            "nullable": true,
+            "description": "Paystack's actual fee (null until paid). Covered by processingFeeMinor; any difference (e.g. international cards) comes out of the host allocation"
+          },
+          "grossChargedMinor": {
+            "type": "number",
+            "description": "What the buyer was charged"
+          },
+          "hostNetAllocationMinor": {
+            "type": "number",
+            "description": "Host allocation: grossCharged - slottyFee - paystackFee"
+          },
+          "settlementMode": {
+            "type": "string",
+            "enum": [
+              "ESCROW",
+              "INSTANT"
+            ],
+            "description": "ESCROW: held by Slotty until after the event. INSTANT: split at checkout and settled straight to the host"
+          },
+          "directSettledMinor": {
+            "type": "number",
+            "description": "INSTANT: amount Paystack settled straight to the host"
+          },
+          "refundedMinor": {
+            "type": "number",
+            "description": "Refunded to the buyer so far"
+          },
+          "failureReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "providerPaidAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "When Paystack first reported the buyer as charged"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "orderReference",
+          "buyerEmail",
+          "amountMinor",
+          "feeMinor",
+          "ticketCount",
+          "ticketsIssued",
+          "status",
+          "ticketSubtotalMinor",
+          "slottyFeeMinor",
+          "processingFeeMinor",
+          "grossChargedMinor",
+          "hostNetAllocationMinor",
+          "settlementMode",
+          "directSettledMinor",
+          "refundedMinor",
+          "createdAt"
+        ]
+      },
+      "ReconcileResultDto": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "FULFILLED",
+              "ALREADY_FULFILLED",
+              "NOT_PAID",
+              "AMOUNT_MISMATCH",
+              "UNFULFILLABLE_REFUNDED",
+              "UNKNOWN_REFERENCE",
+              "NO_PAYMENT_ATTEMPT"
+            ]
+          },
+          "order": {
+            "$ref": "#/components/schemas/AdminOrderDto"
+          }
+        },
+        "required": [
+          "outcome",
+          "order"
+        ]
+      },
+      "AdminNoteDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "example": "Investigation closed; identity confirmed",
+            "minLength": 5,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "note"
         ]
       },
       "TransactionDto": {
@@ -16539,7 +20256,19 @@
             }
           },
           "amountMinor": {
-            "type": "number"
+            "type": "number",
+            "description": "Returned to the buyer: the host allocation for the refunded tickets (fees are non-refundable)"
+          },
+          "hostDeductionMinor": {
+            "type": "number",
+            "description": "Deducted from the host escrow for this event"
+          },
+          "hostVerified": {
+            "type": "boolean"
+          },
+          "hostVerificationNote": {
+            "type": "string",
+            "nullable": true
           },
           "currency": {
             "type": "string"
@@ -16593,6 +20322,8 @@
           "eventId",
           "ticketIds",
           "amountMinor",
+          "hostDeductionMinor",
+          "hostVerified",
           "currency",
           "reason",
           "status",
@@ -16620,6 +20351,15 @@
           "reason"
         ]
       },
+      "HostRefundConfirmDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "example": "Buyer emailed me; happy to refund"
+          }
+        }
+      },
       "RefundDecisionDto": {
         "type": "object",
         "properties": {
@@ -16632,10 +20372,90 @@
           },
           "note": {
             "type": "string"
+          },
+          "hostVerified": {
+            "type": "boolean",
+            "description": "Required (true) to APPROVE a buyer-requested refund: the admin confirmed it with the host"
+          },
+          "hostVerificationNote": {
+            "type": "string",
+            "example": "Called the host on 5 Dec; agreed",
+            "description": "How the host confirmed (recorded on the refund and in the audit log)"
+          },
+          "coverShortfall": {
+            "type": "boolean",
+            "description": "Approve even though the host escrow does not cover it (409 HOST_FUNDS_REQUIRED otherwise). Slotty pays the shortfall now and it becomes a host debt, recovered from their next sales."
           }
         },
         "required": [
           "decision"
+        ]
+      },
+      "EventEscrowDto": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "endAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "eventStatus": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "PENDING_REVIEW",
+              "PUBLISHED",
+              "SOLD_OUT",
+              "ENDED",
+              "CANCELLED",
+              "SUSPENDED"
+            ]
+          },
+          "escrowBalanceMinor": {
+            "type": "number",
+            "description": "Held for this event: host allocations (ticket price - Paystack fee) minus refunds and open refund holds, kobo"
+          },
+          "pendingRefundsMinor": {
+            "type": "number"
+          },
+          "directSettledMinor": {
+            "type": "number",
+            "description": "Instant settlement: host share paid straight to the host for this event at checkout (not in escrow), kobo"
+          },
+          "directDebtMinor": {
+            "type": "number",
+            "description": "Instant settlement: refunds/lost disputes on those sales the host must repay, kobo"
+          },
+          "releasesAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "When it becomes payable (event end + holding period); null while frozen"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "HELD",
+              "RELEASED",
+              "FROZEN"
+            ]
+          }
+        },
+        "required": [
+          "eventId",
+          "title",
+          "endAt",
+          "eventStatus",
+          "escrowBalanceMinor",
+          "pendingRefundsMinor",
+          "directSettledMinor",
+          "directDebtMinor",
+          "state"
         ]
       },
       "HostBalanceDto": {
@@ -16671,10 +20491,25 @@
           },
           "directSettledMinor": {
             "type": "number",
-            "description": "Host earnings Paystack already settled straight to the host bank account (DIRECT_SPLIT_SETTLED orders). Not part of the withdrawable balance."
+            "description": "Instant settlement: total paid straight to the host at checkout, kobo"
+          },
+          "directDebtMinor": {
+            "type": "number",
+            "description": "Instant settlement: refunds/lost disputes on instantly-settled sales, recovered from escrow first, kobo"
+          },
+          "owedMinor": {
+            "type": "number",
+            "description": "Owed to Slotty beyond all escrow. While > 0, new sales go to escrow until it is repaid, kobo"
           },
           "holdHoursAfterEventEnd": {
             "type": "number"
+          },
+          "events": {
+            "description": "Escrow per event, soonest release first",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventEscrowDto"
+            }
           }
         },
         "required": [
@@ -16688,7 +20523,10 @@
           "availableMinor",
           "earlyAvailableMinor",
           "directSettledMinor",
-          "holdHoursAfterEventEnd"
+          "directDebtMinor",
+          "owedMinor",
+          "holdHoursAfterEventEnd",
+          "events"
         ]
       },
       "PayoutDto": {
@@ -16793,6 +20631,14 @@
         "required": [
           "decision"
         ]
+      },
+      "PayoutNoteDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string"
+          }
+        }
       },
       "ReportEventDto": {
         "type": "object",
@@ -17043,6 +20889,52 @@
         },
         "required": [
           "status"
+        ]
+      },
+      "AdminConsentDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Null for anonymous (cookie banner) consents"
+          },
+          "userEmail": {
+            "type": "string",
+            "nullable": true
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "ANALYTICS",
+              "MARKETING",
+              "TERMS_OF_SERVICE",
+              "PRIVACY_POLICY"
+            ]
+          },
+          "granted": {
+            "type": "boolean"
+          },
+          "policyVersion": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "granted",
+          "policyVersion",
+          "createdAt"
         ]
       },
       "PageViewDto": {
@@ -17330,6 +21222,538 @@
         "required": [
           "subject",
           "body"
+        ]
+      },
+      "AdminDisputeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "disputeReference": {
+            "type": "string",
+            "description": "Paystack dispute id"
+          },
+          "orderReference": {
+            "type": "string",
+            "nullable": true
+          },
+          "paymentReference": {
+            "type": "string"
+          },
+          "eventTitle": {
+            "type": "string",
+            "nullable": true
+          },
+          "buyerEmail": {
+            "type": "string",
+            "nullable": true
+          },
+          "amountMinor": {
+            "type": "number",
+            "description": "Disputed transaction amount, kobo"
+          },
+          "refundAmountMinor": {
+            "type": "number",
+            "description": "Refunded to the buyer on resolution, kobo (0 until resolved against Slotty)"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "example": "chargeback",
+            "description": "Paystack dispute category"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "AWAITING_MERCHANT_FEEDBACK",
+              "AWAITING_BANK_FEEDBACK",
+              "PENDING",
+              "RESOLVED"
+            ]
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "MERCHANT_ACCEPTED",
+              "DECLINED"
+            ],
+            "nullable": true,
+            "description": "MERCHANT_ACCEPTED = buyer refunded (lost); DECLINED = dispute rejected (won)"
+          },
+          "dueAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "Paystack deadline for evidence"
+          },
+          "evidenceSubmitted": {
+            "type": "boolean"
+          },
+          "evidenceSubmittedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "evidenceNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "disputeReference",
+          "paymentReference",
+          "amountMinor",
+          "refundAmountMinor",
+          "currency",
+          "status",
+          "evidenceSubmitted",
+          "createdAt"
+        ]
+      },
+      "DisputeSyncResultDto": {
+        "type": "object",
+        "properties": {
+          "synced": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "synced"
+        ]
+      },
+      "DisputeEvidenceDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "example": "Buyer attended: both tickets were scanned at the gate at 7:42 pm.",
+            "description": "Added to the service details Slotty builds automatically (event, tickets issued, check-ins, refund policy)."
+          }
+        },
+        "required": [
+          "note"
+        ]
+      },
+      "BreachNoteResponseDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note",
+          "by",
+          "at"
+        ]
+      },
+      "BreachDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "LOW",
+              "MEDIUM",
+              "HIGH",
+              "CRITICAL"
+            ]
+          },
+          "affectedUsersCount": {
+            "type": "number"
+          },
+          "detectedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CLOSED"
+            ]
+          },
+          "ndpcReported": {
+            "type": "boolean"
+          },
+          "ndpcReportedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "ndpcReference": {
+            "type": "string",
+            "nullable": true
+          },
+          "ndpcDeadline": {
+            "format": "date-time",
+            "type": "string",
+            "description": "detectedAt + 72 hours"
+          },
+          "ndpcOverdue": {
+            "type": "boolean",
+            "description": "NDPC not yet notified and the deadline has passed"
+          },
+          "hoursToNdpcDeadline": {
+            "type": "number",
+            "nullable": true,
+            "description": "Hours left to notify the NDPC (negative when overdue; null once notified)"
+          },
+          "ndpcNotRequiredReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "description": "Latest note"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BreachNoteResponseDto"
+            }
+          },
+          "closedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "severity",
+          "affectedUsersCount",
+          "detectedAt",
+          "summary",
+          "status",
+          "ndpcReported",
+          "ndpcDeadline",
+          "ndpcOverdue",
+          "notes",
+          "createdAt"
+        ]
+      },
+      "CreateBreachDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "example": "Order export emailed to the wrong recipient"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "LOW",
+              "MEDIUM",
+              "HIGH",
+              "CRITICAL"
+            ]
+          },
+          "affectedUsersCount": {
+            "type": "number",
+            "example": 120
+          },
+          "detectedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "When Slotty became aware of the breach (starts the 72-hour NDPC clock)"
+          },
+          "summary": {
+            "type": "string",
+            "description": "What happened, which data, likely consequences, measures taken"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "severity",
+          "affectedUsersCount",
+          "detectedAt",
+          "summary"
+        ]
+      },
+      "BreachNoteDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ]
+      },
+      "NdpcNotifiedDto": {
+        "type": "object",
+        "properties": {
+          "reportedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "When the NDPC was notified (default: now)"
+          },
+          "reference": {
+            "type": "string",
+            "example": "NDPC/BR/2026/0042"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ]
+      },
+      "CloseBreachDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "description": "How the breach was resolved"
+          },
+          "ndpcNotRequiredReason": {
+            "type": "string",
+            "description": "Required to close without NDPC notification: why notification was not required (e.g. no risk to data subjects)"
+          }
+        },
+        "required": [
+          "note"
+        ]
+      },
+      "SupportReceiptDto": {
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": "string",
+            "example": "SUP-7K3M9QX2"
+          }
+        },
+        "required": [
+          "reference"
+        ]
+      },
+      "CreateSupportMessageDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "COMPLAINT",
+              "CONTACT"
+            ],
+            "description": "COMPLAINT for a problem with an order, event or host; CONTACT for anything else"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "PAYMENT",
+              "TICKETS",
+              "REFUND",
+              "EVENT",
+              "HOST",
+              "ACCOUNT",
+              "PRIVACY",
+              "PARTNERSHIP",
+              "OTHER"
+            ]
+          },
+          "subject": {
+            "type": "string",
+            "example": "Charged twice for one ticket"
+          },
+          "details": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "example": "Ada Obi"
+          },
+          "email": {
+            "type": "string",
+            "example": "ada@example.com"
+          },
+          "orderReference": {
+            "type": "string",
+            "example": "SLT-7K3M9QX2AB"
+          },
+          "website": {
+            "type": "string",
+            "description": "Leave empty. Hidden form field used to filter out bots."
+          }
+        },
+        "required": [
+          "type",
+          "category",
+          "subject",
+          "details",
+          "name",
+          "email"
+        ]
+      },
+      "SupportResponseDto": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "by",
+          "at"
+        ]
+      },
+      "SupportTicketDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "COMPLAINT",
+              "CONTACT"
+            ]
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "PAYMENT",
+              "TICKETS",
+              "REFUND",
+              "EVENT",
+              "HOST",
+              "ACCOUNT",
+              "PRIVACY",
+              "PARTNERSHIP",
+              "OTHER"
+            ]
+          },
+          "subject": {
+            "type": "string"
+          },
+          "details": {
+            "type": "string"
+          },
+          "reporterName": {
+            "type": "string"
+          },
+          "reporterEmail": {
+            "type": "string"
+          },
+          "orderReference": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "NEW",
+              "ACKNOWLEDGED",
+              "RESOLVED"
+            ]
+          },
+          "acknowledgedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "resolvedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "resolutionNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "responses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupportResponseDto"
+            }
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reference",
+          "type",
+          "category",
+          "subject",
+          "details",
+          "reporterName",
+          "reporterEmail",
+          "status",
+          "responses",
+          "createdAt"
+        ]
+      },
+      "SupportAcknowledgeDto": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "Optional first reply; if given it is emailed to the reporter"
+          }
+        }
+      },
+      "SupportRespondDto": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "Sent to the reporter by email and kept on the ticket"
+          }
+        },
+        "required": [
+          "message"
         ]
       },
       "LifecycleResultDto": {

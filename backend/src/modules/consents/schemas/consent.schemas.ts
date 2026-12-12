@@ -22,6 +22,8 @@ export type ConsentDocument = HydratedDocument<Consent>;
 export const ConsentSchema = SchemaFactory.createForClass(Consent);
 ConsentSchema.index({ userId: 1, type: 1, createdAt: -1 });
 ConsentSchema.index({ anonymousId: 1, type: 1, createdAt: -1 });
+ConsentSchema.index({ createdAt: -1 });
+ConsentSchema.index({ type: 1, createdAt: -1 });
 
 /** Data subject requests under the NDPA (access, correction, deletion). */
 @Schema({ collection: 'data_requests', timestamps: true })

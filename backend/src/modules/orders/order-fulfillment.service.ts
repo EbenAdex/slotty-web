@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model, Types } from 'mongoose';
 import { OrderStatus, PaymentStatus, RefundInitiator, RefundStatus, SELLABLE_EVENT_STATUSES, SettlementMode } from '../../common/enums';
+import { estimatePaystackFeeMinor } from '../../common/utils/money.util';
 import { TransactionRunner } from '../../database/transaction-runner.service';
 import { JobName, JobScheduler, QueueName } from '../../jobs/job-scheduler';
 import { AuditAction } from '../audit-logs/audit-actions';
@@ -84,6 +85,9 @@ export class OrderFulfillmentService {
       await this.recordNonSuccess(payment, verified);
       return 'NOT_PAID';
     }
+    // Record that the buyer was charged before anything else can fail, so a
+    // charged order without tickets always shows up as stuck for admins.
+    await this.markProviderPaid(order._id, verified.paidAt ?? new Date());
 
     // Amount or currency differs from what we asked for: never issue tickets.
     if (verified.amountMinor !== payment.amountMinor || verified.currency !== payment.currency) {
@@ -107,6 +111,17 @@ export class OrderFulfillmentService {
     if (paidOrder && event) await this.notifications.orderConfirmed(paidOrder, event);
     await this.ticketTypes.refreshEvent(order.eventId).catch(() => undefined);
     return 'FULFILLED';
+  }
+
+  /** Sets providerPaidAt once (first report wins). */
+  async markProviderPaid(orderId: Types.ObjectId, at: Date): Promise<void> {
+    await this.orderModel.updateOne({ _id: orderId, providerPaidAt: null }, { $set: { providerPaidAt: at } });
+  }
+
+  /** A signed charge.success webhook arrived: flag the order even if verification later fails. */
+  async markProviderPaidByReference(reference: string): Promise<void> {
+    const payment = await this.paymentModel.findOne({ reference }, { orderId: 1 }).lean().exec();
+    if (payment) await this.markProviderPaid(payment.orderId, new Date());
   }
 
   /**
@@ -146,25 +161,37 @@ export class OrderFulfillmentService {
     session: ClientSession,
   ): Promise<boolean> {
     const now = new Date();
-    // Split transactions settle the host's share straight to their subaccount,
-    // so those orders never enter the manual payout (withdrawal) balance.
-    const subaccountCode = verified.subaccountCode ?? payment.subaccountCode ?? null;
-    if (payment.subaccountCode && verified.subaccountCode && verified.subaccountCode !== payment.subaccountCode) {
-      this.logger.warn({ msg: 'Provider reports a different split subaccount', reference: payment.reference, expected: payment.subaccountCode, actual: verified.subaccountCode });
-    }
+    // Paystack's processing fee comes out of the host's share (the buyer's
+    // Slotty fee is Slotty's). Use the fee Paystack actually charged; estimate
+    // only if verification did not report it.
+    const paystackFeeMinor = verified.feesMinor ?? estimatePaystackFeeMinor(verified.amountMinor);
+    if (verified.feesMinor === null) this.logger.warn({ msg: 'Paystack did not report fees; using estimate', reference: payment.reference, paystackFeeMinor });
+    // Paystack's verification is the truth on whether the payment was split to the host (instant settlement).
+    const instant = !!verified.subaccountCode;
+    const hostNet = { $max: [0, { $subtract: [{ $subtract: ['$totalMinor', '$feeMinor'] }, paystackFeeMinor] }] };
     const order = await this.orderModel
       .findOneAndUpdate(
         { _id: orderId, status: { $in: FULFILLABLE_FROM } },
-        {
-          $set: {
-            status: OrderStatus.Paid,
-            paidAt: verified.paidAt ?? now,
-            paymentReference: payment.reference,
-            failureReason: null,
-            settlementMode: subaccountCode ? SettlementMode.DirectSplitSettled : SettlementMode.PlatformBalance,
-            settlementSubaccountCode: subaccountCode,
+        [
+          {
+            $set: {
+              status: { $literal: OrderStatus.Paid },
+              paidAt: verified.paidAt ?? now,
+              paymentReference: { $literal: payment.reference },
+              failureReason: null,
+              paystackFeeMinor,
+              // Host allocation = what the buyer paid - Slotty's fee - Paystack's fee.
+              // Escrow: held per event. Instant: already settled to the host's bank by Paystack.
+              hostNetMinor: hostNet,
+              settlementMode: { $literal: instant ? SettlementMode.Instant : SettlementMode.Escrow },
+              // Paystack settled to the host: total - Slotty's share (fee + reserve) - Paystack's fee.
+              // The reserve part of the allocation stays in escrow.
+              directSettledMinor: instant
+                ? { $max: [0, { $subtract: [{ $subtract: ['$totalMinor', payment.splitTransactionChargeMinor ?? '$feeMinor'] }, paystackFeeMinor] }] }
+                : 0,
+            },
           },
-        },
+        ],
         { new: true, session },
       )
       .exec();
@@ -187,6 +214,7 @@ export class OrderFulfillmentService {
           status: PaymentStatus.Succeeded,
           paidAt: verified.paidAt ?? now,
           paidAmountMinor: verified.amountMinor,
+          providerFeeMinor: paystackFeeMinor,
           providerTransactionId: verified.providerTransactionId,
           channel: verified.channel,
           gatewayResponse: verified.gatewayResponse,
@@ -229,9 +257,24 @@ export class OrderFulfillmentService {
       if (!claimed) return null;
       // Release any hold still active and close the order.
       await this.reservations.release(order._id, reason, session);
+      // A split payment already settled the host's portion to them; the full
+      // refund comes from Slotty, so that portion is recovered from the host.
+      const directSettledMinor = verified.subaccountCode
+        ? Math.max(
+            0,
+            verified.amountMinor - (payment.splitTransactionChargeMinor ?? order.feeMinor) - (verified.feesMinor ?? estimatePaystackFeeMinor(verified.amountMinor)),
+          )
+        : 0;
       await this.orderModel.updateOne(
         { _id: order._id, status: { $in: FULFILLABLE_FROM } },
-        { $set: { status: OrderStatus.Failed, failedAt: new Date(), failureReason: reason } },
+        {
+          $set: {
+            status: OrderStatus.Failed,
+            failedAt: new Date(),
+            failureReason: reason,
+            ...(verified.subaccountCode ? { settlementMode: SettlementMode.Instant, directSettledMinor } : {}),
+          },
+        },
         { session },
       );
       if (verified.amountMinor <= 0) return null;

@@ -21,18 +21,23 @@ import {
 } from '../../common/enums';
 import { AppException, ErrorCode } from '../../common/exceptions/app.exception';
 import type { AuthUser } from '../../common/interfaces/auth-user.interface';
-import { escapeRegex, toCsv } from '../../common/utils/misc.util';
+import { addDays, escapeRegex, startOfDayInLagos, toCsv } from '../../common/utils/misc.util';
 import { normalizeEmail } from '../../common/utils/identity.util';
 import { TransactionRunner } from '../../database/transaction-runner.service';
 import { ApprovalsService } from '../approvals/approvals.service';
 import { AuditAction } from '../audit-logs/audit-actions';
 import { AuditLogService } from '../audit-logs/audit-log.service';
-import { ActorType } from '../audit-logs/schemas/audit-log.schema';
+import { ActorType, AuditLog, AuditLogDocument } from '../audit-logs/schemas/audit-log.schema';
 import { AnalyticsService } from '../analytics/analytics.module';
 import { TokenService } from '../auth/token.service';
+import { RefreshSession } from '../auth/schemas/refresh-session.schema';
+import { ADMIN_MFA_MAX_AGE_MS } from '../../common/guards/jwt-auth.guard';
 import { CapacityRequest } from '../capacity-requests/schemas/capacity-request.schema';
 import { DataRequest } from '../consents/schemas/consent.schemas';
 import { Event } from '../events/schemas/event.schema';
+import { BreachesService } from '../compliance/breaches.module';
+import { DisputesService } from '../disputes/disputes.module';
+import { SupportService } from '../support/support.module';
 import { HostProfile } from '../hosts/schemas/host-profile.schema';
 import { Order } from '../orders/schemas/order.schema';
 import { Refund } from '../refunds/schemas/refund.schema';
@@ -45,9 +50,14 @@ import {
   AdminUserDetailDto,
   AdminUserListItemDto,
   AdminUserQueryDto,
+  AdminSessionDto,
   ApprovalDto,
+  AuditEntryDto,
+  AuditQueryDto,
   CreateRoleDto,
   GrantAdminDto,
+  JOIN_SOURCE_GROUPS,
+  joinSourceOf,
   UpdateRoleDto,
 } from './dto/admin.dto';
 import { AdminRole, AdminRoleDocument, AdminUser, AdminUserDocument } from './schemas/admin.schemas';
@@ -179,9 +189,31 @@ export class AdminAccessService implements OnApplicationBootstrap {
   }
 }
 
-/** Dashboard metrics (spec 8.1 and 9). */
+const SALES_CACHE_MS = 60_000;
+
+interface SalesFigures {
+  totalEvents: number;
+  liveEvents: number;
+  soldOutEvents: number;
+  ticketsSold: number;
+  grossSalesMinor: number;
+  slottyFeeRevenueMinor: number;
+  refundedMinor: number;
+  issuedRefundsMinor: number;
+  salesByDay: Map<string, { gross: number; fees: number; orders: number }>;
+  computedAt: Date;
+}
+
+/**
+ * Dashboard metrics (spec 8.1 and 9). The registered-user counter, growth
+ * and pending queues are live (indexed counts). Sales, ticket and event
+ * totals are full aggregations over growing collections, so they are cached
+ * per period for 60 seconds and shared by concurrent requests.
+ */
 @Injectable()
 export class AdminDashboardService {
+  private readonly salesCache = new Map<number, { value: Promise<SalesFigures>; expiresAt: number }>();
+
   constructor(
     @InjectModel(Event.name) private readonly eventModel: Model<Event>,
     @InjectModel(Order.name) private readonly orderModel: Model<Order>,
@@ -194,30 +226,27 @@ export class AdminDashboardService {
     private readonly users: UsersService,
     private readonly approvals: ApprovalsService,
     private readonly analytics: AnalyticsService,
+    private readonly disputes: DisputesService,
+    private readonly breaches: BreachesService,
+    private readonly support: SupportService,
   ) {}
 
   async dashboard(days = 30): Promise<AdminDashboardDto> {
     const now = new Date();
-    const paid = [OrderStatus.Paid, OrderStatus.PartiallyRefunded, OrderStatus.Refunded];
-    const [counter, growth, visitors, totalEvents, liveEvents, ticketsSold, sales, capacity, verifications, reports, refunds, approvals, dataRequests] = await Promise.all([
+    const [counter, growth, visitors, figures, capacity, verifications, reports, refunds, approvals, dataRequests, disputes, breaches, support] = await Promise.all([
       this.users.counterStats(now),
       this.users.growthSeries(days, now),
       this.analytics.series(days),
-      this.eventModel.countDocuments({ status: { $ne: EventStatus.Draft } }),
-      this.eventModel.countDocuments({ status: { $in: [EventStatus.Published, EventStatus.SoldOut] }, endAt: { $gte: now } }),
-      this.ticketModel.countDocuments({ status: { $in: [TicketStatus.Valid, TicketStatus.Used] } }),
-      this.orderModel
-        .aggregate<{ gross: number; fees: number; refunded: number }>([
-          { $match: { status: { $in: paid } } },
-          { $group: { _id: null, gross: { $sum: '$totalMinor' }, fees: { $sum: '$feeMinor' }, refunded: { $sum: '$refundedMinor' } } },
-        ])
-        .exec(),
+      this.salesFigures(days),
       this.capacityModel.countDocuments({ status: CapacityRequestStatus.Pending }),
       this.profileModel.countDocuments({ verificationStatus: HostVerificationStatus.Pending }),
       this.reportModel.countDocuments({ status: { $in: [ReportStatus.Open, ReportStatus.Reviewing] } }),
       this.refundModel.countDocuments({ status: { $in: [RefundStatus.Requested, RefundStatus.AwaitingSecondApproval] } }),
       this.approvals.countPending(),
       this.dataRequestModel.countDocuments({ status: { $in: [DataRequestStatus.Pending, DataRequestStatus.InProgress] } }),
+      this.disputes.countAwaitingEvidence(),
+      this.breaches.countAwaitingNdpc(),
+      this.support.countNew(),
     ]);
     const uniqueVisitors = visitors.reduce((n, d) => n + d.uniqueVisitors, 0);
     const newUsersInPeriod = growth.reduce((n, d) => n + d.newUsers, 0);
@@ -226,13 +255,88 @@ export class AdminDashboardService {
       growth,
       visitors,
       visitorConversionRate: uniqueVisitors > 0 ? Number((newUsersInPeriod / uniqueVisitors).toFixed(4)) : null,
+      totalEvents: figures.totalEvents,
+      liveEvents: figures.liveEvents,
+      ticketsSold: figures.ticketsSold,
+      grossSalesMinor: figures.grossSalesMinor,
+      slottyFeeRevenueMinor: figures.slottyFeeRevenueMinor,
+      refundedMinor: figures.refundedMinor,
+      issuedRefundsMinor: figures.issuedRefundsMinor,
+      soldOutEvents: figures.soldOutEvents,
+      anonymousVisitorsTotal: uniqueVisitors,
+      dailySeries: growth.map((g) => {
+        const day = figures.salesByDay.get(g.date);
+        return { date: g.date, grossSalesMinor: day?.gross ?? 0, feeRevenueMinor: day?.fees ?? 0, ordersPaid: day?.orders ?? 0, newSignups: g.newUsers };
+      }),
+      generatedAt: figures.computedAt,
+      pending: {
+        capacityRequests: capacity,
+        hostVerifications: verifications,
+        reportedEvents: reports,
+        refundRequests: refunds,
+        approvals,
+        dataRequests,
+        disputesAwaitingEvidence: disputes,
+        breachesAwaitingNdpc: breaches,
+        newComplaints: support.complaints,
+        newContactMessages: support.contactMessages,
+      },
+    };
+  }
+
+  private salesFigures(days: number): Promise<SalesFigures> {
+    const hit = this.salesCache.get(days);
+    if (hit && hit.expiresAt > Date.now()) return hit.value;
+    // Cache the promise so concurrent loads share one computation; forget it on failure.
+    const value = this.computeSales(days).catch((error: unknown) => {
+      this.salesCache.delete(days);
+      throw error;
+    });
+    this.salesCache.set(days, { value, expiresAt: Date.now() + SALES_CACHE_MS });
+    return value;
+  }
+
+  private async computeSales(days: number): Promise<SalesFigures> {
+    const now = new Date();
+    const paid = [OrderStatus.Paid, OrderStatus.PartiallyRefunded, OrderStatus.Refunded];
+    const from = addDays(startOfDayInLagos(now), -(days - 1));
+    const [totalEvents, liveEvents, soldOutEvents, ticketsSold, sales, processed, byDay] = await Promise.all([
+      this.eventModel.countDocuments({ status: { $ne: EventStatus.Draft } }),
+      this.eventModel.countDocuments({ status: { $in: [EventStatus.Published, EventStatus.SoldOut] }, endAt: { $gte: now } }),
+      this.eventModel.countDocuments({ status: EventStatus.SoldOut, endAt: { $gte: now } }),
+      this.ticketModel.countDocuments({ status: { $in: [TicketStatus.Valid, TicketStatus.Used] } }),
+      this.orderModel
+        .aggregate<{ gross: number; fees: number; refunded: number }>([
+          { $match: { status: { $in: paid } } },
+          { $group: { _id: null, gross: { $sum: '$totalMinor' }, fees: { $sum: '$feeMinor' }, refunded: { $sum: '$refundedMinor' } } },
+        ])
+        .exec(),
+      this.refundModel.aggregate<{ total: number }>([{ $match: { status: RefundStatus.Processed } }, { $group: { _id: null, total: { $sum: '$amountMinor' } } }]).exec(),
+      this.orderModel
+        .aggregate<{ _id: string; gross: number; fees: number; orders: number }>([
+          { $match: { paidAt: { $gte: from }, status: { $in: paid }, totalMinor: { $gt: 0 } } },
+          {
+            $group: {
+              _id: { $dateToString: { format: '%Y-%m-%d', date: '$paidAt', timezone: 'Africa/Lagos' } },
+              gross: { $sum: '$totalMinor' },
+              fees: { $sum: '$feeMinor' },
+              orders: { $sum: 1 },
+            },
+          },
+        ])
+        .exec(),
+    ]);
+    return {
       totalEvents,
       liveEvents,
+      soldOutEvents,
       ticketsSold,
       grossSalesMinor: sales[0]?.gross ?? 0,
       slottyFeeRevenueMinor: sales[0]?.fees ?? 0,
       refundedMinor: sales[0]?.refunded ?? 0,
-      pending: { capacityRequests: capacity, hostVerifications: verifications, reportedEvents: reports, refundRequests: refunds, approvals, dataRequests },
+      issuedRefundsMinor: processed[0]?.total ?? 0,
+      salesByDay: new Map(byDay.map((r) => [r._id, { gross: r.gross, fees: r.fees, orders: r.orders }])),
+      computedAt: now,
     };
   }
 }
@@ -254,6 +358,7 @@ export class AdminUsersService {
     if (query.status) filter.status = query.status;
     if (query.role) filter.roles = query.role;
     if (query.source) filter.firstSeenSource = query.source;
+    else if (query.joinSource) filter.firstSeenSource = { $in: JOIN_SOURCE_GROUPS[query.joinSource] };
     if (query.q) {
       const term = escapeRegex(query.q.trim());
       filter.$or = [{ email: { $regex: term, $options: 'i' } }, { phone: { $regex: term } }, { fullName: { $regex: term, $options: 'i' } }];
@@ -322,12 +427,19 @@ export class AdminUsersService {
 
   private async withCounts(users: UserDocument[]): Promise<AdminUserListItemDto[]> {
     const ids = users.map((u) => u._id);
-    const [tickets, events] = await Promise.all([
+    const [tickets, events, orders] = await Promise.all([
       this.ticketModel.aggregate<{ _id: Types.ObjectId; n: number }>([{ $match: { ownerUserId: { $in: ids } } }, { $group: { _id: '$ownerUserId', n: { $sum: 1 } } }]).exec(),
       this.eventModel.aggregate<{ _id: Types.ObjectId; n: number }>([{ $match: { hostId: { $in: ids } } }, { $group: { _id: '$hostId', n: { $sum: 1 } } }]).exec(),
+      this.orderModel
+        .aggregate<{ _id: Types.ObjectId; n: number; spent: number }>([
+          { $match: { userId: { $in: ids }, status: { $in: [OrderStatus.Paid, OrderStatus.PartiallyRefunded, OrderStatus.Refunded] } } },
+          { $group: { _id: '$userId', n: { $sum: 1 }, spent: { $sum: { $subtract: ['$totalMinor', '$refundedMinor'] } } } },
+        ])
+        .exec(),
     ]);
     const ticketCount = new Map(tickets.map((t) => [String(t._id), t.n]));
     const eventCount = new Map(events.map((e) => [String(e._id), e.n]));
+    const orderStats = new Map(orders.map((o) => [String(o._id), o]));
     return users.map((u) => ({
       id: u.id,
       fullName: u.fullName,
@@ -336,9 +448,12 @@ export class AdminUsersService {
       status: u.status,
       roles: u.roles,
       joinedVia: u.firstSeenSource as UserSource,
+      joinSource: joinSourceOf(u.firstSeenSource as UserSource),
       createdAt: u.createdAt,
       ticketsBought: ticketCount.get(u.id as string) ?? 0,
       eventsHosted: eventCount.get(u.id as string) ?? 0,
+      ordersCount: orderStats.get(u.id as string)?.n ?? 0,
+      totalSpentMinor: orderStats.get(u.id as string)?.spent ?? 0,
     }));
   }
 }
@@ -391,5 +506,141 @@ export class AdminApprovalsService {
       return approval;
     });
     if (type) await this.approvals.handlerFor(type).afterDecision?.({ approval: decided, approverId: admin.id, note }, approve);
+  }
+}
+
+/**
+ * Signed-in admin sessions. Revoking takes effect on the next request: the
+ * access guard checks the session on every call, so the revoked session's
+ * access token stops working immediately.
+ */
+@Injectable()
+export class AdminSessionsService {
+  constructor(
+    @InjectModel(RefreshSession.name) private readonly sessionModel: Model<RefreshSession>,
+    @InjectModel(AdminUser.name) private readonly adminModel: Model<AdminUser>,
+    @InjectModel(User.name) private readonly userModel: Model<User>,
+    private readonly tokens: TokenService,
+    private readonly audit: AuditLogService,
+  ) {}
+
+  async list(admin: AuthUser, page: number, limit: number): Promise<{ items: AdminSessionDto[]; meta: PaginationMeta }> {
+    const admins = await this.adminModel.find({ isActive: true }, { userId: 1, roleKeys: 1 }).lean().exec();
+    const roles = new Map(admins.map((a) => [String(a.userId), a.roleKeys]));
+    const filter = { userId: { $in: admins.map((a) => a.userId) }, revokedAt: null, expiresAt: { $gt: new Date() } };
+    const [sessions, total] = await Promise.all([
+      this.sessionModel.find(filter).sort({ lastUsedAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean().exec(),
+      this.sessionModel.countDocuments(filter),
+    ]);
+    const users = await this.userModel.find({ _id: { $in: sessions.map((s) => s.userId) } }, { fullName: 1, email: 1 }).lean().exec();
+    const byId = new Map(users.map((u) => [String(u._id), u]));
+    const now = Date.now();
+    return {
+      items: sessions.map((s) => ({
+        id: String(s._id),
+        userId: String(s.userId),
+        name: byId.get(String(s.userId))?.fullName ?? null,
+        email: byId.get(String(s.userId))?.email ?? null,
+        roleKeys: roles.get(String(s.userId)) ?? [],
+        ip: s.ip ?? null,
+        userAgent: s.userAgent ?? null,
+        createdAt: (s as unknown as { createdAt: Date }).createdAt,
+        lastUsedAt: s.lastUsedAt ?? null,
+        mfaVerified: !!s.mfaVerifiedAt && now - new Date(s.mfaVerifiedAt).getTime() < ADMIN_MFA_MAX_AGE_MS,
+        mfaVerifiedAt: s.mfaVerifiedAt ?? null,
+        expiresAt: s.expiresAt,
+        current: String(s._id) === admin.sessionId,
+      })),
+      meta: buildPaginationMeta(page, limit, total),
+    };
+  }
+
+  async revoke(sessionId: string, admin: AuthUser): Promise<void> {
+    const session = await this.sessionModel.findOne({ _id: sessionId, revokedAt: null }, { userId: 1 }).lean().exec();
+    if (!session || !(await this.adminModel.exists({ userId: session.userId }))) throw AppException.notFound('Admin session');
+    await this.tokens.revokeSession(sessionId, 'revoked_by_admin');
+    await this.audit.record({
+      actorId: admin.id,
+      actorType: ActorType.Admin,
+      action: AuditAction.AdminSessionRevoked,
+      targetType: 'User',
+      targetId: String(session.userId),
+      metadata: { sessionId, self: String(session.userId) === admin.id },
+    });
+  }
+}
+
+/**
+ * Audit log reader. Entries are append-only and never rewritten; names and
+ * labels are looked up at read time, so erased (NDPA) accounts show no name.
+ */
+@Injectable()
+export class AdminAuditService {
+  constructor(
+    @InjectModel(User.name) private readonly userModel: Model<User>,
+    @InjectModel(AdminUser.name) private readonly adminModel: Model<AdminUser>,
+    @InjectModel(Event.name) private readonly eventModel: Model<Event>,
+    @InjectModel(Order.name) private readonly orderModel: Model<Order>,
+    @InjectModel(HostProfile.name) private readonly profileModel: Model<HostProfile>,
+    private readonly audit: AuditLogService,
+  ) {}
+
+  async list(query: AuditQueryDto): Promise<{ items: AuditEntryDto[]; meta: PaginationMeta }> {
+    const filter: FilterQuery<AuditLog> = {};
+    if (query.action) filter.action = query.action;
+    if (query.targetType) filter.targetType = query.targetType;
+    if (query.targetId) filter.targetId = query.targetId;
+    if (query.actorId) filter.actorId = new Types.ObjectId(query.actorId);
+    if (query.actor) {
+      const actor = await this.userModel.findOne({ email: normalizeEmail(query.actor) }, { _id: 1 }).lean().exec();
+      // Unknown email: return nothing rather than ignoring the filter.
+      filter.actorId = actor?._id ?? new Types.ObjectId('000000000000000000000000');
+    }
+    if (query.from || query.to) filter.createdAt = { ...(query.from ? { $gte: query.from } : {}), ...(query.to ? { $lt: query.to } : {}) };
+    const { items, total } = await this.audit.list(filter, query.skip, query.limit);
+    return { items: await this.present(items), meta: buildPaginationMeta(query.page, query.limit, total) };
+  }
+
+  private async present(entries: AuditLogDocument[]): Promise<AuditEntryDto[]> {
+    const actorIds = [...new Set(entries.filter((e) => e.actorId).map((e) => String(e.actorId)))].map((id) => new Types.ObjectId(id));
+    const idsOf = (type: string) => [...new Set(entries.filter((e) => e.targetType === type && e.targetId && Types.ObjectId.isValid(e.targetId)).map((e) => e.targetId!))];
+    const userTargets = idsOf('User');
+    const [users, admins, events, orders, hosts] = await Promise.all([
+      this.userModel.find({ _id: { $in: [...actorIds, ...userTargets.map((id) => new Types.ObjectId(id))] } }, { fullName: 1, email: 1 }).lean().exec(),
+      this.adminModel.find({ userId: { $in: actorIds } }, { userId: 1, roleKeys: 1 }).lean().exec(),
+      this.eventModel.find({ _id: { $in: idsOf('Event') } }, { title: 1 }).lean().exec(),
+      this.orderModel.find({ _id: { $in: idsOf('Order') } }, { reference: 1 }).lean().exec(),
+      this.profileModel.find({ _id: { $in: idsOf('HostProfile') } }, { displayName: 1 }).lean().exec(),
+    ]);
+    const userById = new Map(users.map((u) => [String(u._id), u]));
+    const rolesByUser = new Map(admins.map((a) => [String(a.userId), a.roleKeys.join(',')]));
+    const labels = new Map<string, string>([
+      ...events.map((e) => [`Event:${String(e._id)}`, e.title] as [string, string]),
+      ...orders.map((o) => [`Order:${String(o._id)}`, o.reference] as [string, string]),
+      ...hosts.map((h) => [`HostProfile:${String(h._id)}`, h.displayName] as [string, string]),
+      ...userTargets.map((id) => [`User:${id}`, userById.get(id)?.fullName ?? userById.get(id)?.email ?? ''] as [string, string]),
+    ]);
+    return entries.map((e) => {
+      const actor = e.actorId ? userById.get(String(e.actorId)) : undefined;
+      const role = e.actorType === ActorType.System ? 'SYSTEM' : e.actorId ? (rolesByUser.get(String(e.actorId)) ?? (e.actorType === ActorType.Admin ? 'ADMIN' : 'USER')) : null;
+      return {
+        seq: e.seq,
+        actorId: e.actorId ? String(e.actorId) : null,
+        actorType: e.actorType,
+        actorName: actor?.fullName ?? null,
+        actorEmail: actor?.email ?? null,
+        actorRole: role,
+        action: e.action,
+        targetType: e.targetType,
+        targetId: e.targetId,
+        entityLabel: (e.targetId && labels.get(`${e.targetType}:${e.targetId}`)) || null,
+        before: e.before,
+        after: e.after,
+        metadata: e.metadata,
+        ip: e.ip,
+        correlationId: e.correlationId,
+        createdAt: e.createdAt,
+      };
+    });
   }
 }

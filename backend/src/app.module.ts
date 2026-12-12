@@ -26,6 +26,9 @@ import { EventsModule } from './modules/events/events.module';
 import { GateStaffModule } from './modules/gate-staff/gate-staff.module';
 import { HostsModule } from './modules/hosts/hosts.module';
 import { HostDashboardModule } from './modules/host-dashboard/host-dashboard.module';
+import { DisputesModule } from './modules/disputes/disputes.module';
+import { BreachesModule } from './modules/compliance/breaches.module';
+import { SupportModule } from './modules/support/support.module';
 import { EventLifecycleModule } from './modules/event-lifecycle/event-lifecycle.module';
 import { MaintenanceModule } from './modules/maintenance/maintenance.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
@@ -90,6 +93,9 @@ const appConfig = loadConfiguration();
     UploadsModule,
     MaintenanceModule,
     HostDashboardModule,
+    DisputesModule,
+    BreachesModule,
+    SupportModule,
     EventLifecycleModule,
   ],
   controllers: [HealthController],

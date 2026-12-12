@@ -17,6 +17,7 @@ import { EventDocument, QuestionType } from '../events/schemas/event.schema';
 import { HostsService } from '../hosts/hosts.service';
 import { PaymentProvider } from '../payments/provider/payment-provider';
 import { Payment } from '../payments/schemas/payment.schema';
+import { PayoutsService } from '../payouts/payouts.service';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { ReservationsService } from '../reservations/reservations.service';
 import { TicketTypeDocument } from '../ticket-types/schemas/ticket-type.schema';
@@ -29,7 +30,6 @@ import { OrderNotificationsService } from './order-notifications.service';
 import { toOrderResponse } from './order.presenter';
 import { Order, OrderDocument } from './schemas/order.schema';
 
-const MAX_TICKETS_PER_ORDER = 50;
 const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9_-]{8,100}$/;
 
 interface PricedLine {
@@ -45,7 +45,6 @@ export class CheckoutService {
     @InjectModel(Order.name) private readonly orderModel: Model<Order>,
     @InjectModel(Payment.name) private readonly paymentModel: Model<Payment>,
     private readonly events: EventsService,
-    private readonly hosts: HostsService,
     private readonly ticketTypes: TicketTypesService,
     private readonly inventory: InventoryService,
     private readonly reservations: ReservationsService,
@@ -57,6 +56,8 @@ export class CheckoutService {
     private readonly orderNotifications: OrderNotificationsService,
     private readonly tx: TransactionRunner,
     private readonly config: ConfigService<AppConfig, true>,
+    private readonly hosts: HostsService,
+    private readonly payouts: PayoutsService,
   ) {}
 
   /**
@@ -74,7 +75,8 @@ export class CheckoutService {
     }
     const event = await this.events.getById(dto.eventId);
     this.events.assertSellable(event);
-    const lines = await this.priceLines(event, dto);
+    const checkoutRules = await this.settings.get('checkout');
+    const lines = await this.priceLines(event, dto, checkoutRules.maxTicketsPerOrder);
     const answers = this.validateAnswers(event, dto.answers ?? []);
 
     // Buyer identity: a signed-in buyer always owns the order. Guests are
@@ -90,14 +92,15 @@ export class CheckoutService {
     }
     await this.assertPendingLimit(buyerUserId, event._id);
 
-    const [fees, reservationCfg] = [await this.settings.get('fees'), this.config.get('reservations', { infer: true })];
+    const fees = await this.settings.get('fees');
     const breakdown = calculateOrderFees(
       lines.map((l) => ({ unitPriceMinor: l.ticketType.priceMinor, quantity: l.quantity })),
       fees,
       event.feeBearer,
     );
     const isFree = breakdown.totalMinor === 0;
-    const expiresAt = addSeconds(new Date(), reservationCfg.ttlSeconds);
+    // Each order stores its own expiry, so changing the hold time never affects existing checkouts.
+    const expiresAt = addSeconds(new Date(), checkoutRules.reservationHoldMinutes * 60);
     const inventoryLines = lines.map((l) => ({ ticketTypeId: l.ticketType._id, quantity: l.quantity }));
 
     let order: OrderDocument;
@@ -120,6 +123,7 @@ export class CheckoutService {
               answers,
               subtotalMinor: breakdown.subtotalMinor,
               feeMinor: breakdown.feeMinor,
+              processingFeeMinor: breakdown.processingFeeMinor,
               totalMinor: breakdown.totalMinor,
               hostNetMinor: breakdown.hostNetMinor,
               feeBearer: breakdown.feeBearer,
@@ -183,39 +187,34 @@ export class CheckoutService {
     return this.initializePayment(order, await this.events.getById(order.eventId));
   }
 
-  /**
-   * Zero custody: when the host has a Paystack subaccount the transaction is
-   * split at Paystack. The subaccount receives total - fee (100% of face
-   * value when the buyer pays the fee); Slotty's main account receives the
-   * fee as a flat `transaction_charge` and bears Paystack's gateway fee.
-   * Without a subaccount (legacy events) the whole amount settles to Slotty
-   * and the host is paid through manual payouts.
-   */
-  private async splitFor(order: OrderDocument): Promise<{ subaccountCode: string; transactionChargeMinor: number } | null> {
-    // The host's share must be positive and Slotty's charge smaller than the amount.
-    if (order.hostNetMinor <= 0 || order.feeMinor < 0 || order.feeMinor >= order.totalMinor) return null;
-    const subaccountCode = await this.hosts.settlementSubaccountFor(order.hostId);
-    if (!subaccountCode) {
-      this.logger.warn({ msg: 'No host subaccount; settling to platform balance', order: order.reference, hostId: String(order.hostId) });
-      return null;
-    }
-    return { subaccountCode, transactionChargeMinor: order.feeMinor };
-  }
-
   private async initializePayment(order: OrderDocument, event: EventDocument): Promise<PaymentInstructionsDto> {
-    const attempt = await this.paymentModel.countDocuments({ orderId: order._id });
-    // Paystack references must be unique per transaction attempt.
-    const reference = attempt === 0 ? order.reference : `${order.reference}-${attempt + 1}`;
+    // Paystack references must be unique per attempt. The attempt number is
+    // allocated atomically on the order, so concurrent attempts (e.g. two
+    // requests with the same Idempotency-Key) never share a reference. Orders
+    // from before this counter existed start after their existing payments.
+    const existing = await this.paymentModel.countDocuments({ orderId: order._id });
+    const claimed = await this.orderModel
+      .findOneAndUpdate(
+        { _id: order._id },
+        [{ $set: { paymentAttempts: { $add: [{ $max: [{ $ifNull: ['$paymentAttempts', 0] }, existing] }, 1] } } }],
+        { new: true, projection: { paymentAttempts: 1 } },
+      )
+      .lean()
+      .exec();
+    const attemptNumber = claimed?.paymentAttempts ?? existing + 1;
+    const reference = attemptNumber === 1 ? order.reference : `${order.reference}-${attemptNumber}`;
     try {
       const split = await this.splitFor(order);
+      // Escrow (no split): the whole payment settles to Slotty; the host's share is held per event and paid out after it ends.
+      // Instant (split): Slotty's fee settles to Slotty, the host's share straight to the host's bank.
       const init = await this.payments.initializeTransaction({
+        ...(split ? { split } : {}),
         reference,
         amountMinor: order.totalMinor,
         currency: order.currency,
         email: order.buyer.email,
         callbackUrl: `${this.config.get('frontendUrl', { infer: true })}/checkout/complete?reference=${encodeURIComponent(order.reference)}`,
         metadata: { orderReference: order.reference, eventId: String(order.eventId), eventTitle: event.title.slice(0, 100), ticketCount: order.ticketCount },
-        ...(split ? { split } : {}),
       });
       await this.paymentModel.create({
         orderId: order._id,
@@ -225,14 +224,17 @@ export class CheckoutService {
         currency: order.currency,
         authorizationUrl: init.authorizationUrl,
         accessCode: init.accessCode,
-        subaccountCode: split?.subaccountCode ?? null,
-        transactionChargeMinor: split?.transactionChargeMinor ?? null,
+        splitSubaccountCode: split?.subaccountCode ?? null,
+        splitTransactionChargeMinor: split?.transactionChargeMinor ?? null,
+        // First reconciliation re-check (lost webhook / buyer never returned).
+        nextCheckAt: new Date(Date.now() + 15 * 60_000),
       });
       await this.orderModel.updateOne({ _id: order._id }, { $set: { paymentReference: reference } });
       return this.instructions(reference, init.authorizationUrl, init.accessCode);
     } catch (error) {
-      // Could not start payment: give the tickets back immediately instead of holding them for 10 minutes.
-      if (attempt === 0) {
+      // The first attempt could not start: give the tickets back now instead of holding them.
+      // Later attempts (resumes, concurrent replays) never cancel the order.
+      if (attemptNumber === 1) {
         await this.tx
           .run(async (session) => {
             const released = await this.reservations.release(order._id, 'PAYMENT_INIT_FAILED', session);
@@ -248,6 +250,31 @@ export class CheckoutService {
         await this.ticketTypes.refreshEvent(order.eventId).catch(() => undefined);
       }
       throw error;
+    }
+  }
+
+  /**
+   * Instant settlement split for this payment attempt, or null for escrow.
+   * Escrow is the fallback whenever anything is off: the platform switch, the
+   * host's opt-in/verification/subaccount, or an unpaid debt from refunds on
+   * earlier instant sales (escrowed sales then repay it).
+   */
+  private async splitFor(order: OrderDocument): Promise<{ subaccountCode: string; transactionChargeMinor: number } | null> {
+    const payoutSettings = await this.settings.get('payouts');
+    if (!payoutSettings.instantSettlementEnabled) return null;
+    // Slotty's share must be positive and leave something for the host.
+    if (order.feeMinor <= 0 || order.totalMinor - order.feeMinor - (order.processingFeeMinor ?? 0) <= 0) return null;
+    try {
+      const subaccountCode = await this.hosts.instantSettlementSubaccountFor(order.hostId);
+      if (!subaccountCode) return null;
+      const { owedMinor } = await this.payouts.balance(String(order.hostId));
+      if (owedMinor > 0) return null;
+      // Slotty's share of the split = its fee + the reserve it keeps in escrow until after the event.
+      const reserveMinor = Math.round((Math.max(0, order.hostNetMinor) * payoutSettings.instantReservePercent) / 100);
+      return { subaccountCode, transactionChargeMinor: order.feeMinor + reserveMinor };
+    } catch (error) {
+      this.logger.warn({ msg: 'Instant settlement check failed; using escrow', order: order.reference, error: (error as Error).message });
+      return null;
     }
   }
 
@@ -268,12 +295,12 @@ export class CheckoutService {
     return { order: toOrderResponse(order, event.title), payment };
   }
 
-  private async priceLines(event: EventDocument, dto: CheckoutDto): Promise<PricedLine[]> {
+  private async priceLines(event: EventDocument, dto: CheckoutDto, maxTicketsPerOrder: number): Promise<PricedLine[]> {
     const merged = new Map<string, number>();
     for (const item of dto.items) merged.set(item.ticketTypeId, (merged.get(item.ticketTypeId) ?? 0) + item.quantity);
     const total = [...merged.values()].reduce((a, b) => a + b, 0);
-    if (total > MAX_TICKETS_PER_ORDER) {
-      throw AppException.badRequest(ErrorCode.OrderQuantityInvalid, `At most ${MAX_TICKETS_PER_ORDER} tickets per order`);
+    if (total > maxTicketsPerOrder) {
+      throw AppException.badRequest(ErrorCode.OrderQuantityInvalid, `At most ${maxTicketsPerOrder} tickets per order`);
     }
     const types = await this.ticketTypes.listForEvent(event._id);
     const byId = new Map(types.map((t) => [t.id as string, t]));

@@ -9,6 +9,9 @@ import { RefreshSession, RefreshSessionSchema } from '../modules/auth/schemas/re
 import { CapacityRequest, CapacityRequestSchema } from '../modules/capacity-requests/schemas/capacity-request.schema';
 import { Category, CategorySchema } from '../modules/categories/schemas/category.schema';
 import { Consent, ConsentSchema, DataRequest, DataRequestSchema } from '../modules/consents/schemas/consent.schemas';
+import { DataBreach, DataBreachSchema } from '../modules/compliance/breach.schema';
+import { Dispute, DisputeSchema } from '../modules/disputes/dispute.schema';
+import { SupportTicket, SupportTicketSchema } from '../modules/support/support-ticket.schema';
 import { Event, EventSchema } from '../modules/events/schemas/event.schema';
 import { GateStaff, GateStaffSchema } from '../modules/gate-staff/schemas/gate-staff.schema';
 import { HostProfile, HostProfileSchema } from '../modules/hosts/schemas/host-profile.schema';
@@ -45,6 +48,9 @@ const MODELS = MongooseModule.forFeature([
   { name: OtpCode.name, schema: OtpCodeSchema },
   { name: RefreshSession.name, schema: RefreshSessionSchema },
   { name: HostProfile.name, schema: HostProfileSchema },
+  { name: Dispute.name, schema: DisputeSchema },
+  { name: DataBreach.name, schema: DataBreachSchema },
+  { name: SupportTicket.name, schema: SupportTicketSchema },
   { name: Category.name, schema: CategorySchema },
   { name: City.name, schema: CitySchema },
   { name: SiteBanner.name, schema: SiteBannerSchema },

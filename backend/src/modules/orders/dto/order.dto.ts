@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsEmail, IsEnum, IsInt, IsMongoId, IsOptional, IsString, Length, Max, MaxLength, Min, ValidateNested } from 'class-validator';
-import { FeeBearer, OrderStatus, SettlementMode } from '../../../common/enums';
+import { FeeBearer, OrderStatus } from '../../../common/enums';
 import { PaginationQueryDto } from '../../../common/dto/pagination.dto';
 import { RefundPolicyResponseDto } from '../../events/dto/event.dto';
 
@@ -56,8 +56,12 @@ export class OrderResponseDto {
   @ApiProperty() buyerName!: string;
   @ApiProperty() buyerEmail!: string;
   @ApiProperty() subtotalMinor!: number;
-  @ApiProperty({ description: 'Slotty service fee' }) feeMinor!: number;
+  @ApiProperty({ description: 'Slotty fee (5% commission by default; paid by the host when feeBearer is HOST, so not added to the buyer total)' }) feeMinor!: number;
   @ApiProperty({ description: 'Amount the buyer pays' }) totalMinor!: number;
+  @ApiProperty({ description: 'Ticket face value (same as subtotalMinor)' }) ticketSubtotalMinor!: number;
+  @ApiProperty({ description: 'Slotty fee, non-refundable (same as feeMinor)' }) slottyFeeMinor!: number;
+  @ApiProperty({ description: 'Payment processing (Paystack) fee added to the buyer total, non-refundable. 0 when the host absorbs it.' }) processingFeeMinor!: number;
+  @ApiProperty({ description: 'What the buyer was charged (same as totalMinor)' }) grossChargedMinor!: number;
   @ApiProperty({ enum: FeeBearer }) feeBearer!: FeeBearer;
   @ApiProperty() currency!: string;
   @ApiProperty() ticketCount!: number;
@@ -65,12 +69,6 @@ export class OrderResponseDto {
   @ApiPropertyOptional({ nullable: true, description: 'Reservation expiry for unpaid orders' }) expiresAt?: Date | null;
   @ApiPropertyOptional({ nullable: true }) paidAt?: Date | null;
   @ApiPropertyOptional({ nullable: true }) failureReason?: string | null;
-  @ApiPropertyOptional({
-    enum: SettlementMode,
-    nullable: true,
-    description: 'DIRECT_SPLIT_SETTLED: face value settled straight to the host subaccount at Paystack. PLATFORM_BALANCE: settled to Slotty (legacy). Null for free or unpaid orders.',
-  })
-  settlementMode!: SettlementMode | null;
   @ApiProperty({ type: RefundPolicyResponseDto }) refundPolicy!: RefundPolicyResponseDto;
   @ApiProperty() createdAt!: Date;
 }

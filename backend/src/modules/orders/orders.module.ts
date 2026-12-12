@@ -11,6 +11,7 @@ import { OrderStatus } from '../../common/enums';
 import { AppException, ErrorCode } from '../../common/exceptions/app.exception';
 import type { AuthUser } from '../../common/interfaces/auth-user.interface';
 import { Event } from '../events/schemas/event.schema';
+import { AdminOrdersController, AdminOrdersService } from './admin-orders';
 import { CheckoutService } from './checkout.service';
 import { CheckoutDto, CheckoutResponseDto, MyOrdersQueryDto, OrderResponseDto, OrderStatusDto, PaymentInstructionsDto } from './dto/order.dto';
 import { OrderExpiryService } from './order-expiry.service';
@@ -77,10 +78,11 @@ export class OrdersController {
   @ApiOperation({
     summary: 'Start checkout (guests welcome)',
     description:
-      'Reserves tickets for 10 minutes and returns Paystack payment instructions. Free orders are confirmed immediately. ' +
+      'Reserves tickets for the checkout hold time (admin setting, default 10 minutes; see order.expiresAt) and returns Paystack payment instructions. ' +
+      'Free orders are confirmed immediately. ' +
       'Prices and fees are computed on the server. Send an Idempotency-Key header so retries never create duplicate orders. ' +
-      "Paid orders are split at Paystack: the host's subaccount receives the ticket face value and Slotty's service fee " +
-      '(feeMinor) is sent as a flat transaction_charge, with Slotty bearing the Paystack gateway fee.',
+      "The buyer pays the ticket price plus Slotty's 3.5% service fee. The payment settles to Slotty; the host allocation " +
+      "(ticket price - Paystack's fee) is held in escrow for the event and paid out after it ends.",
   })
   @ApiHeader({ name: 'Idempotency-Key', required: false, description: '8-100 chars; reuse the same key when retrying the same checkout' })
   @ApiEnvelope(CheckoutResponseDto, { status: HttpStatus.CREATED })
@@ -91,7 +93,8 @@ export class OrdersController {
     @Headers('idempotency-key') idempotencyKey?: string,
   ): Promise<ApiResult<CheckoutResponseDto>> {
     const result = await this.checkout.checkout(dto, user, idempotencyKey);
-    return new ApiResult(result, result.payment ? 'Tickets reserved for 10 minutes. Complete payment to confirm.' : 'Registration confirmed');
+    const holdMinutes = result.order.expiresAt ? Math.max(1, Math.round((new Date(result.order.expiresAt).getTime() - Date.now()) / 60_000)) : 0;
+    return new ApiResult(result, result.payment ? `Tickets reserved for ${holdMinutes} minutes. Complete payment to confirm.` : 'Registration confirmed');
   }
 
   @Public()
@@ -164,8 +167,8 @@ export class OrdersController {
 
 @Global()
 @Module({
-  controllers: [OrdersController],
-  providers: [OrdersService, CheckoutService, OrderFulfillmentService, OrderExpiryService, OrderNotificationsService],
+  controllers: [OrdersController, AdminOrdersController],
+  providers: [OrdersService, AdminOrdersService, CheckoutService, OrderFulfillmentService, OrderExpiryService, OrderNotificationsService],
   exports: [OrdersService, OrderFulfillmentService, OrderExpiryService, OrderNotificationsService],
 })
 export class OrdersModule {}

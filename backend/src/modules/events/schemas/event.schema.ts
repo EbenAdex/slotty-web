@@ -24,6 +24,8 @@ export const VenueSchema = SchemaFactory.createForClass(Venue);
 export class RefundPolicy {
   @Prop({ type: String, enum: RefundPolicyType, required: true }) type!: RefundPolicyType;
   @Prop({ type: Date }) refundDeadline?: Date | null;
+  /** FULL_REFUND ("REFUNDABLE") only: requests close this many hours before the event starts. */
+  @Prop({ type: Number, min: 0 }) refundCutoffHours?: number | null;
 }
 export const RefundPolicySchema = SchemaFactory.createForClass(RefundPolicy);
 

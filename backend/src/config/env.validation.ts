@@ -149,10 +149,10 @@ export class EnvironmentVariables {
 
   // Defaults for admin-configurable platform settings (open business decisions, see README).
   @Transform(toInt) @IsInt() @Min(0) @Max(5000)
-  DEFAULT_FEE_PERCENT_BPS = 250;
+  DEFAULT_FEE_PERCENT_BPS = 500;
 
   @Transform(toInt) @IsInt() @Min(0)
-  DEFAULT_FEE_FLAT_MINOR = 10000;
+  DEFAULT_FEE_FLAT_MINOR = 0;
 
   @Transform(toInt) @IsInt() @Min(1)
   DEFAULT_UNVERIFIED_HOST_MAX_CAPACITY = 200;

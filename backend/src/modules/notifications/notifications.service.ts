@@ -99,6 +99,24 @@ export class NotificationsService implements OnModuleInit, JobHandler {
     await this.processQueued(notificationId);
   }
 
+  /**
+   * Safety net: messages recorded but never handed to the queue (e.g. Redis
+   * was unreachable). Re-queued under their original job id, so BullMQ
+   * ignores them if the job already exists: nothing is sent twice.
+   */
+  async requeueStale(now = new Date(), batchSize = 500): Promise<number> {
+    const stale = await this.notificationModel
+      .find({ status: NotificationStatus.Queued, createdAt: { $lte: new Date(now.getTime() - 10 * 60_000), $gte: new Date(now.getTime() - 7 * 86_400_000) } }, { _id: 1 })
+      .sort({ createdAt: 1 })
+      .limit(batchSize)
+      .lean()
+      .exec();
+    for (const n of stale) {
+      await this.jobs.enqueue(QueueName.Notifications, JobName.SendNotification, { notificationId: String(n._id) }, { jobId: `notification:${String(n._id)}` });
+    }
+    return stale.length;
+  }
+
   /** Idempotent: a SENT/SKIPPED/FAILED record is never sent again. */
   async processQueued(notificationId: string): Promise<void> {
     const claimed = await this.notificationModel.findOneAndUpdate(

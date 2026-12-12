@@ -3,13 +3,14 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Types } from 'mongoose';
 import { Permission } from '../../common/constants/permissions';
+import { Role } from '../../common/enums';
 import { ApiEnvelope, ApiErrors } from '../../common/decorators/api-envelope.decorator';
-import { AdminPermissions, Authenticated, CurrentUser } from '../../common/decorators/auth.decorators';
+import { AdminPermissions, Authenticated, CurrentUser, Roles } from '../../common/decorators/auth.decorators';
 import { ApiResult } from '../../common/dto/api-response';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import type { AuthUser } from '../../common/interfaces/auth-user.interface';
 import { ParseObjectIdPipe } from '../../common/pipes/parse-object-id.pipe';
-import { RefundDecisionDto, RefundQueryDto, RefundResponseDto, RequestRefundDto } from './dto/refund.dto';
+import { HostRefundConfirmDto, RefundDecisionDto, RefundQueryDto, RefundResponseDto, RequestRefundDto } from './dto/refund.dto';
 import { RefundsService } from './refunds.service';
 
 @ApiTags('Refunds')
@@ -38,6 +39,35 @@ export class RefundsController {
   }
 }
 
+@ApiTags('Host - Refunds')
+@Roles(Role.Host)
+@Controller('host/refunds')
+export class HostRefundsController {
+  constructor(private readonly refunds: RefundsService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'Refund requests and refunds for my events', description: 'Filter by status=REQUESTED for requests waiting for my confirmation.' })
+  @ApiEnvelope(RefundResponseDto, { paginated: true })
+  async list(@CurrentUser() user: AuthUser, @Query() query: RefundQueryDto): Promise<ApiResult<RefundResponseDto[]>> {
+    const { items, meta } = await this.refunds.list({ hostId: new Types.ObjectId(user.id), ...(query.status ? { status: query.status } : {}) }, query.page, query.limit);
+    return ApiResult.paginated(items, meta);
+  }
+
+  @Post(':refundId/confirm')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Confirm a buyer's refund request",
+    description:
+      'Refunds are paid from your escrow. If your escrow covers it (and it is below the large-refund threshold) it is approved immediately; otherwise an admin reviews it.',
+  })
+  @ApiEnvelope(RefundResponseDto)
+  @ApiErrors(HttpStatus.NOT_FOUND)
+  async confirm(@CurrentUser() user: AuthUser, @Param('refundId', ParseObjectIdPipe) refundId: string, @Body() dto: HostRefundConfirmDto): Promise<RefundResponseDto> {
+    const [presented] = await this.refunds.present([await this.refunds.confirmByHost(refundId, user.id, dto.note)]);
+    return presented;
+  }
+}
+
 @ApiTags('Admin - Finance')
 @Controller('admin/refunds')
 export class AdminRefundsController {
@@ -59,7 +89,7 @@ export class AdminRefundsController {
   @ApiEnvelope(RefundResponseDto)
   @ApiErrors(HttpStatus.CONFLICT, HttpStatus.NOT_FOUND)
   async decide(@CurrentUser() user: AuthUser, @Param('refundId', ParseObjectIdPipe) refundId: string, @Body() dto: RefundDecisionDto): Promise<RefundResponseDto> {
-    const [presented] = await this.refunds.present([await this.refunds.decide(refundId, user.id, dto.decision === 'APPROVE', dto.note)]);
+    const [presented] = await this.refunds.present([await this.refunds.decide(refundId, user.id, dto.decision === 'APPROVE', dto.note, { verified: dto.hostVerified, note: dto.hostVerificationNote, coverShortfall: dto.coverShortfall })]);
     return presented;
   }
 
@@ -76,5 +106,5 @@ export class AdminRefundsController {
 }
 
 @Global()
-@Module({ controllers: [RefundsController, AdminRefundsController], providers: [RefundsService], exports: [RefundsService] })
+@Module({ controllers: [RefundsController, HostRefundsController, AdminRefundsController], providers: [RefundsService], exports: [RefundsService] })
 export class RefundsModule {}

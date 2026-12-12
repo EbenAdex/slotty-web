@@ -41,6 +41,7 @@ import {
   UpdateEventDto,
 } from './dto/event.dto';
 import { canTransition } from './event-state';
+import { describeRefundPolicy } from './refund-policy.util';
 import { Event, EventDocument, RefundPolicy, Venue } from './schemas/event.schema';
 
 /** Copies venue fields out of a Mongoose subdocument (never spread subdocuments: they carry internals). */
@@ -211,14 +212,15 @@ export class EventsService {
   }
 
   /**
-   * Paid tickets settle straight to the host's Paystack subaccount, so a
-   * host must have one before selling paid tickets. Drafts may hold paid
-   * tiers (checked again at publish); live events may not gain them without one.
+   * A host must link (and verify) their payout bank account before selling
+   * paid tickets, so every escrow balance has a known owner and destination.
+   * Drafts may hold paid tiers (checked again at publish); live events may
+   * not gain them without one.
    */
   async assertPaidSalesAllowed(event: EventDocument, force = false): Promise<void> {
     if (!force && event.status === EventStatus.Draft) return;
-    const subaccount = await this.hosts.settlementSubaccountFor(event.hostId);
-    if (!subaccount) {
+    const recipient = await this.hosts.payoutRecipientFor(event.hostId);
+    if (!recipient) {
       throw AppException.unprocessable(
         ErrorCode.PayoutAccountRequired,
         'Link your bank account (Payouts settings) before selling paid tickets. Free events can be published without one.',
@@ -478,13 +480,7 @@ export class EventsService {
   }
 
   refundPolicySummary(policy: RefundPolicy): RefundPolicyResponseDto {
-    const summary =
-      policy.type === RefundPolicyType.NoRefunds
-        ? 'No refunds'
-        : policy.type === RefundPolicyType.FullRefund
-          ? 'Full refunds until the event starts'
-          : `Refunds available until ${formatLagosDate(policy.refundDeadline)}`;
-    return { type: policy.type, refundDeadline: policy.refundDeadline ?? null, summary };
+    return describeRefundPolicy(policy);
   }
 
   shareUrl(event: Pick<Event, 'slug'>): string {

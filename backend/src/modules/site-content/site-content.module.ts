@@ -127,6 +127,20 @@ export class SiteContentService implements OnApplicationBootstrap {
     return city;
   }
 
+  /**
+   * Cities that events use are deactivated rather than deleted, so event
+   * pages, filters and shared links keep working. Unused cities are deleted.
+   */
+  async removeCity(id: string, actorId: string): Promise<{ deleted: boolean }> {
+    const city = await this.cityModel.findById(id).exec();
+    if (!city) throw AppException.notFound('City');
+    const inUse = !!(await this.cityModel.db.collection('events').findOne({ citySlug: city.slug }, { projection: { _id: 1 } }));
+    if (inUse) await this.cityModel.updateOne({ _id: city._id }, { $set: { isActive: false } });
+    else await this.cityModel.deleteOne({ _id: city._id });
+    await this.audit.record({ actorId, actorType: ActorType.Admin, action: AuditAction.ContentChanged, targetType: 'City', targetId: id, metadata: { name: city.name, removed: !inUse, deactivated: inUse } });
+    return { deleted: !inUse };
+  }
+
   listActiveBanners(now = new Date()): Promise<SiteBannerDocument[]> {
     return this.bannerModel
       .find({
@@ -213,6 +227,16 @@ export class AdminSiteContentController {
   @ApiEnvelope(CityDto)
   async updateCity(@CurrentUser() user: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Body() dto: UpdateCityDto): Promise<CityDto> {
     return cityDto(await this.content.updateCity(id, dto, user.id));
+  }
+
+  @AdminPermissions(Permission.ContentManage)
+  @Delete('cities/:id')
+  @ApiOperation({ summary: 'Delete a city (deactivates it instead if any event uses it)' })
+  @ApiEnvelope(null)
+  @ApiErrors(HttpStatus.NOT_FOUND)
+  async removeCity(@CurrentUser() user: AuthUser, @Param('id', ParseObjectIdPipe) id: string): Promise<null> {
+    await this.content.removeCity(id, user.id);
+    return null;
   }
 
   @AdminPermissions(Permission.ContentManage)

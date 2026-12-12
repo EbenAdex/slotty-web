@@ -33,18 +33,23 @@ export class Payment {
   @Prop()
   accessCode?: string;
 
-  /** Host subaccount this transaction was split to (null = whole amount to Slotty). */
-  @Prop({ type: String }) subaccountCode?: string | null;
-  /** Flat transaction_charge (Slotty's fee, kobo) sent with a split transaction. */
-  @Prop({ type: Number }) transactionChargeMinor?: number | null;
 
   @Prop({ type: String }) providerTransactionId?: string | null;
   /** Amount the provider reports as actually paid. */
   @Prop({ type: Number }) paidAmountMinor?: number | null;
+  /** Paystack's processing fee on this transaction, as reported by verification (kobo). */
+  @Prop({ type: Number }) providerFeeMinor?: number | null;
+  /** Instant settlement: subaccount this attempt was split with, and Slotty's flat share. Null = escrow. */
+  @Prop({ type: String }) splitSubaccountCode?: string | null;
+  @Prop({ type: Number }) splitTransactionChargeMinor?: number | null;
   @Prop({ type: String }) channel?: string | null;
   @Prop({ type: String, maxlength: 300 }) gatewayResponse?: string | null;
   @Prop({ type: Date }) paidAt?: Date | null;
   @Prop({ type: String }) failureReason?: string | null;
+  /** Provider re-checks done by reconciliation (see RECHECK_DELAYS_MS). */
+  @Prop({ default: 0 }) checkCount!: number;
+  /** Next reconciliation check; null once checks are exhausted. */
+  @Prop({ type: Date }) nextCheckAt?: Date | null;
   /** How the success was established: webhook or server-side verification. */
   @Prop({ type: String }) confirmedVia?: 'WEBHOOK' | 'VERIFY' | 'RECONCILIATION' | null;
 
@@ -55,6 +60,7 @@ export class Payment {
 export type PaymentDocument = HydratedDocument<Payment>;
 export const PaymentSchema = SchemaFactory.createForClass(Payment);
 PaymentSchema.index({ status: 1, createdAt: 1 });
+PaymentSchema.index({ status: 1, nextCheckAt: 1 });
 
 export enum WebhookEventStatus {
   Received = 'RECEIVED',

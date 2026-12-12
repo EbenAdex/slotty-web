@@ -8,13 +8,16 @@ import {
   IsDate,
   IsEnum,
   IsIn,
+  IsInt,
   IsMongoId,
   IsOptional,
   IsString,
   IsUrl,
   Length,
   Matches,
+  Max,
   MaxLength,
+  Min,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
@@ -36,12 +39,23 @@ export class VenueDto {
   mapUrl?: string;
 }
 
+const REFUND_POLICY_ALIASES: Record<string, RefundPolicyType> = { REFUNDABLE: RefundPolicyType.FullRefund, NON_REFUNDABLE: RefundPolicyType.NoRefunds };
+
 export class RefundPolicyDto {
-  @ApiProperty({ enum: RefundPolicyType }) @IsEnum(RefundPolicyType) type!: RefundPolicyType;
+  @ApiProperty({
+    enum: ['REFUNDABLE', 'NON_REFUNDABLE', ...Object.values(RefundPolicyType)],
+    description: 'REFUNDABLE (= FULL_REFUND) or NON_REFUNDABLE (= NO_REFUNDS); UNTIL_DATE uses refundDeadline. Fees are never refunded.',
+  })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' && REFUND_POLICY_ALIASES[value] ? REFUND_POLICY_ALIASES[value] : value))
+  @IsEnum(RefundPolicyType)
+  type!: RefundPolicyType;
   @ApiPropertyOptional({ description: 'Required for UNTIL_DATE' })
   @ValidateIf((o: RefundPolicyDto) => o.type === RefundPolicyType.UntilDate)
   @Type(() => Date) @IsDate()
   refundDeadline?: Date;
+  @ApiPropertyOptional({ example: 48, minimum: 0, maximum: 720, description: 'REFUNDABLE only: requests close this many hours before the event starts (default 0 = at the start)' })
+  @IsOptional() @IsInt() @Min(0) @Max(720)
+  refundCutoffHours?: number;
 }
 
 export class CustomQuestionDto {
@@ -168,7 +182,9 @@ export class VenueResponseDto {
 
 export class RefundPolicyResponseDto {
   @ApiProperty({ enum: RefundPolicyType }) type!: RefundPolicyType;
+  @ApiProperty({ description: 'false for NO_REFUNDS (NON_REFUNDABLE)' }) refundable!: boolean;
   @ApiPropertyOptional({ nullable: true }) refundDeadline?: Date | null;
+  @ApiPropertyOptional({ type: Number, nullable: true }) refundCutoffHours!: number | null;
   @ApiProperty({ example: 'Refunds available until 15 Dec 2026' }) summary!: string;
 }
 

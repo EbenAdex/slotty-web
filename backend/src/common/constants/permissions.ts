@@ -14,6 +14,8 @@ export enum Permission {
   ReportsManage = 'reports:manage',
   HostsVerify = 'hosts:verify',
   CapacityReview = 'capacity:review',
+  /** Order lookup and stuck-payment reconciliation (no payout or bank data). */
+  OrdersManage = 'orders:manage',
   /** Transactions, payouts and bank details. Support staff deliberately do not get this. */
   FinanceRead = 'finance:read',
   RefundsManage = 'refunds:manage',
@@ -26,6 +28,12 @@ export enum Permission {
   RolesManage = 'roles:manage',
   AuditRead = 'audit:read',
   DataRequestsManage = 'data-requests:manage',
+  /** Paystack charge-backs: view and submit evidence. */
+  DisputesManage = 'disputes:manage',
+  /** Complaints and contact messages. */
+  SupportManage = 'support:manage',
+  /** NDPA data-breach register. Super admin only by default. */
+  BreachesManage = 'breaches:manage',
 }
 
 export const ALL_PERMISSIONS: readonly Permission[] = Object.values(Permission);
@@ -43,6 +51,8 @@ export const SYSTEM_ADMIN_ROLES: Record<string, { description: string; permissio
       Permission.EventsRead,
       Permission.ReportsManage,
       Permission.DataRequestsManage,
+      Permission.OrdersManage,
+      Permission.SupportManage,
     ],
   },
   FINANCE: {
@@ -51,6 +61,8 @@ export const SYSTEM_ADMIN_ROLES: Record<string, { description: string; permissio
       Permission.DashboardRead,
       Permission.EventsRead,
       Permission.FinanceRead,
+      Permission.OrdersManage,
+      Permission.DisputesManage,
       Permission.RefundsManage,
       Permission.RefundsSecondApprove,
       Permission.PayoutsManage,

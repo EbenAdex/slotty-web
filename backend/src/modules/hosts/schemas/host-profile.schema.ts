@@ -12,13 +12,9 @@ export class BankDetails {
   @Prop({ required: true }) accountNumberLast4!: string;
   /** Account name as resolved by the bank (via Paystack), used for name matching. */
   @Prop({ required: true }) accountName!: string;
-  /** Paystack transfer recipient code (legacy manual payouts), created lazily. */
+  /** Paystack transfer recipient (RCP_...): every payout for every event of this host goes here. */
   @Prop({ type: String }) recipientCode?: string | null;
-  /**
-   * Paystack subaccount (ACCT_...) for this bank account. Paid checkouts are
-   * split at Paystack: ticket face value settles straight to this account and
-   * only Slotty's fee settles to Slotty (zero custody).
-   */
+  /** Paystack settlement subaccount (ACCT_...) for instant settlement; created when an admin opts the host in. */
   @Prop({ type: String }) subaccountCode?: string | null;
   @Prop({ required: true }) verifiedAt!: Date;
 }
@@ -73,6 +69,16 @@ export class HostProfile {
 
   @Prop({ default: false })
   earlyPayoutEnabled!: boolean;
+
+  /**
+   * Instant settlement (admin opt-in, verified hosts only): paid sales are
+   * split at checkout, so the host's share settles straight to their bank and
+   * never sits in escrow. Refunds and lost disputes on those sales become a
+   * debt recovered from the host's escrow; while a debt is open, new sales
+   * fall back to escrow.
+   */
+  @Prop({ default: false })
+  instantSettlement!: boolean;
 
   /**
    * Bumped inside every payout-request transaction. Two concurrent payout

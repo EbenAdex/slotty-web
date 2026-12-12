@@ -8,11 +8,25 @@ import { ApiEnvelope, ApiErrors } from '../../common/decorators/api-envelope.dec
 import { AdminPermissions, CurrentUser, Roles } from '../../common/decorators/auth.decorators';
 import { ApiResult } from '../../common/dto/api-response';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
-import { PayoutStatus, Role } from '../../common/enums';
+import { EventStatus, PayoutStatus, Role } from '../../common/enums';
 import type { AuthUser } from '../../common/interfaces/auth-user.interface';
 import { ParseObjectIdPipe } from '../../common/pipes/parse-object-id.pipe';
 import { PayoutsService } from './payouts.service';
 import { PayoutDocument } from './schemas/payout.schema';
+
+export class EventEscrowDto {
+  @ApiProperty() eventId!: string;
+  @ApiProperty() title!: string;
+  @ApiProperty() endAt!: Date;
+  @ApiProperty({ enum: EventStatus }) eventStatus!: EventStatus;
+  @ApiProperty({ description: 'Held for this event: host allocations (ticket price - Paystack fee) minus refunds and open refund holds, kobo' })
+  escrowBalanceMinor!: number;
+  @ApiProperty() pendingRefundsMinor!: number;
+  @ApiProperty({ description: 'Instant settlement: host share paid straight to the host for this event at checkout (not in escrow), kobo' }) directSettledMinor!: number;
+  @ApiProperty({ description: 'Instant settlement: refunds/lost disputes on those sales the host must repay, kobo' }) directDebtMinor!: number;
+  @ApiPropertyOptional({ type: Date, nullable: true, description: 'When it becomes payable (event end + holding period); null while frozen' }) releasesAt!: Date | null;
+  @ApiProperty({ enum: ['HELD', 'RELEASED', 'FROZEN'] }) state!: string;
+}
 
 export class HostBalanceDto {
   @ApiProperty({ example: 'NGN' }) currency!: string;
@@ -24,11 +38,15 @@ export class HostBalanceDto {
   @ApiProperty() inFlightPayoutsMinor!: number;
   @ApiProperty() availableMinor!: number;
   @ApiProperty() earlyAvailableMinor!: number;
-  @ApiProperty({
-    description: 'Host earnings Paystack already settled straight to the host bank account (DIRECT_SPLIT_SETTLED orders). Not part of the withdrawable balance.',
-  })
-  directSettledMinor!: number;
+  @ApiProperty({ description: 'Instant settlement: total paid straight to the host at checkout, kobo' }) directSettledMinor!: number;
+  @ApiProperty({ description: 'Instant settlement: refunds/lost disputes on instantly-settled sales, recovered from escrow first, kobo' }) directDebtMinor!: number;
+  @ApiProperty({ description: 'Owed to Slotty beyond all escrow. While > 0, new sales go to escrow until it is repaid, kobo' }) owedMinor!: number;
   @ApiProperty() holdHoursAfterEventEnd!: number;
+  @ApiProperty({ type: [EventEscrowDto], description: 'Escrow per event, soonest release first' }) events!: EventEscrowDto[];
+}
+
+export class PayoutNoteDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1000) note?: string;
 }
 
 export class RequestPayoutDto {
@@ -142,7 +160,31 @@ export class AdminPayoutsController {
   async decide(@CurrentUser() user: AuthUser, @Param('payoutId', ParseObjectIdPipe) payoutId: string, @Body() dto: PayoutDecisionDto): Promise<PayoutDto> {
     return toDto(await this.payouts.decide(payoutId, user.id, dto.decision === 'APPROVE', dto.note));
   }
+
+  @AdminPermissions(Permission.PayoutsManage)
+  @Post(':payoutId/approve')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Approve a payout: transfers it by Paystack to the host\'s transfer recipient',
+    description: 'Re-checks the released escrow first; fails with 409 if refunds since the request reduced it below the payout.',
+  })
+  @ApiEnvelope(PayoutDto)
+  @ApiErrors(HttpStatus.CONFLICT)
+  async approve(@CurrentUser() user: AuthUser, @Param('payoutId', ParseObjectIdPipe) payoutId: string, @Body() dto: PayoutNoteDto): Promise<PayoutDto> {
+    return toDto(await this.payouts.decide(payoutId, user.id, true, dto.note));
+  }
+
+  @AdminPermissions(Permission.PayoutsManage)
+  @Post(':payoutId/reject')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Reject a payout (the amount stays in the host balance)' })
+  @ApiEnvelope(PayoutDto)
+  @ApiErrors(HttpStatus.CONFLICT)
+  async reject(@CurrentUser() user: AuthUser, @Param('payoutId', ParseObjectIdPipe) payoutId: string, @Body() dto: PayoutNoteDto): Promise<PayoutDto> {
+    return toDto(await this.payouts.decide(payoutId, user.id, false, dto.note));
+  }
 }
+
 
 @Global()
 @Module({ controllers: [HostPayoutsController, AdminPayoutsController], providers: [PayoutsService], exports: [PayoutsService] })

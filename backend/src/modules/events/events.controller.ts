@@ -106,8 +106,8 @@ export class HostEventsController {
   @ApiOperation({
     summary: 'Publish (or submit for review if moderation is required)',
     description:
-      'Events with any paid ticket type (priceMinor > 0) require a linked settlement bank account (Paystack subaccount, ' +
-      'see POST /hosts/me/bank-account); otherwise 422 PAYOUT_ACCOUNT_REQUIRED. Free events publish without one.',
+      'Events with any paid ticket type (priceMinor > 0) require a linked payout bank account (see POST /hosts/me/bank-account); ' +
+      'otherwise 422 PAYOUT_ACCOUNT_REQUIRED. Free events publish without one.',
   })
   @ApiEnvelope(HostEventDto)
   @ApiErrors(HttpStatus.UNPROCESSABLE_ENTITY, HttpStatus.CONFLICT)

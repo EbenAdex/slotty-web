@@ -14,6 +14,7 @@ import { ApiResult } from '../../common/dto/api-response';
 import { buildPaginationMeta, PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { PaymentStatus } from '../../common/enums';
 import { AppException, ErrorCode } from '../../common/exceptions/app.exception';
+import { DisputesService } from '../disputes/disputes.module';
 import { OrderFulfillmentService } from '../orders/order-fulfillment.service';
 import { Order } from '../orders/schemas/order.schema';
 import { PayoutsService } from '../payouts/payouts.service';
@@ -31,6 +32,7 @@ export class PaymentWebhookService {
     private readonly fulfillment: OrderFulfillmentService,
     private readonly refunds: RefundsService,
     private readonly payouts: PayoutsService,
+    private readonly disputes: DisputesService,
   ) {}
 
   /**
@@ -59,6 +61,8 @@ export class PaymentWebhookService {
     try {
       switch (event.kind) {
         case 'charge.success':
+          // Signed by Paystack: enough to flag the order as charged (never enough to issue tickets).
+          await this.fulfillment.markProviderPaidByReference(event.reference);
           await this.fulfillment.confirmPayment(event.reference, 'WEBHOOK');
           break;
         case 'refund':
@@ -66,6 +70,10 @@ export class PaymentWebhookService {
           break;
         case 'transfer':
           await this.payouts.handleTransferUpdate(event.reference, event.status, event.reason);
+          break;
+        case 'dispute':
+          // Re-fetched from Paystack; the payload is only a trigger.
+          await this.disputes.refreshFromProvider(event.providerDisputeId);
           break;
         case 'ignored':
           await this.webhookModel.updateOne({ _id: record }, { $set: { status: WebhookEventStatus.Ignored, processedAt: new Date() } });
@@ -81,7 +89,14 @@ export class PaymentWebhookService {
 
   /** Returns the record id to process, or null if this delivery was already handled. */
   private async claim(event: PaymentWebhookEvent): Promise<unknown> {
-    const reference = event.kind === 'charge.success' || event.kind === 'transfer' ? event.reference : event.kind === 'refund' ? event.transactionReference : undefined;
+    const reference =
+      event.kind === 'charge.success' || event.kind === 'transfer'
+        ? event.reference
+        : event.kind === 'refund'
+          ? event.transactionReference
+          : event.kind === 'dispute'
+            ? `dispute:${event.providerDisputeId}`
+            : undefined;
     try {
       const created = await this.webhookModel.create({ provider: this.provider.name, dedupeKey: event.dedupeKey, eventType: event.kind === 'ignored' ? event.type : event.kind, reference });
       return created._id;

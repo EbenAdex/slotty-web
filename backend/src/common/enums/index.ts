@@ -55,6 +55,12 @@ export enum FeeBearer {
   Buyer = 'BUYER',
 }
 
+/** ESCROW: Slotty holds the host's share until after the event. INSTANT: split at checkout, settled straight to the host. */
+export enum SettlementMode {
+  Escrow = 'ESCROW',
+  Instant = 'INSTANT',
+}
+
 export enum OrderStatus {
   Pending = 'PENDING',
   AwaitingPayment = 'AWAITING_PAYMENT',
@@ -64,18 +70,6 @@ export enum OrderStatus {
   PartiallyRefunded = 'PARTIALLY_REFUNDED',
   Refunded = 'REFUNDED',
   Cancelled = 'CANCELLED',
-}
-
-/** Where the money of a paid order settled. */
-export enum SettlementMode {
-  /**
-   * Split at Paystack: ticket face value settled straight to the host's
-   * subaccount, only Slotty's fee to Slotty. Never part of the manual
-   * payout (withdrawal) balance.
-   */
-  DirectSplitSettled = 'DIRECT_SPLIT_SETTLED',
-  /** Whole amount settled to Slotty; host share is paid out via manual payouts (legacy). */
-  PlatformBalance = 'PLATFORM_BALANCE',
 }
 
 export enum ReservationStatus {

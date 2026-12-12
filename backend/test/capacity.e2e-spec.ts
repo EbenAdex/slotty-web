@@ -1,3 +1,4 @@
+import { grossUpPaystackFeeMinor } from '../src/common/utils/money.util';
 import { Types } from 'mongoose';
 import { OrderExpiryService } from '../src/modules/orders/order-expiry.service';
 import { bearer, checkoutBody, createAdmin, createHost, createPublishedEvent, createTestApp, Session, TestContext } from './utils/test-app';
@@ -26,10 +27,12 @@ describe('Checkout and hard capacity limit (integration)', () => {
 
     const ok = await ctx.http.post('/api/v1/checkout').send(checkoutBody(eventId, [{ ticketTypeId: ticketTypeIds[0], quantity: 3 }])).expect(201);
     const order = ok.body.data.order;
-    // 3 x ₦5,000 = ₦15,000 + fee (2.5% + ₦100 per paid ticket by default) paid by buyer.
+    // 3 x ₦5,000 = ₦15,000. Slotty's 5% comes out of the host's share; the buyer pays Paystack's fee on top.
     expect(order.subtotalMinor).toBe(1_500_000);
-    expect(order.feeMinor).toBe(Math.round(1_500_000 * 0.025) + 3 * 10_000);
-    expect(order.totalMinor).toBe(order.subtotalMinor + order.feeMinor);
+    expect(order.feeMinor).toBe(Math.round(1_500_000 * 0.05));
+    expect(order.feeBearer).toBe('HOST');
+    expect(order.processingFeeMinor).toBe(grossUpPaystackFeeMinor(1_500_000));
+    expect(order.totalMinor).toBe(order.subtotalMinor + order.processingFeeMinor);
     expect(order.status).toBe('AWAITING_PAYMENT');
     expect(new Date(order.expiresAt).getTime() - Date.now()).toBeGreaterThan(9 * 60_000);
     expect(ok.body.data.payment.authorizationUrl).toContain('paystack');
@@ -115,6 +118,11 @@ describe('Checkout and hard capacity limit (integration)', () => {
     expect([a.status, b.status]).toEqual([201, 201]);
     expect(a.body.data.order.reference).toBe(b.body.data.order.reference);
     expect(await ticketType(ticketTypeIds[0])).toMatchObject({ reservedCount: 2 });
+    // A concurrent replay must never cancel the order or reuse a payment reference.
+    const order = await ctx.connection.collection('orders').findOne({ reference: a.body.data.order.reference });
+    expect(order!.status).toBe('AWAITING_PAYMENT');
+    const refs = (await ctx.connection.collection('payments').find({ orderId: order!._id }).toArray()).map((p) => p.reference);
+    expect(new Set(refs).size).toBe(refs.length);
   });
 
   it('enforces ticket-type per-order limits and sale windows', async () => {

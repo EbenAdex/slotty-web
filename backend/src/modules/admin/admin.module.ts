@@ -3,26 +3,26 @@ import { InjectModel } from '@nestjs/mongoose';
 import { ApiOperation, ApiProduces, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsInt, IsOptional, Max, Min } from 'class-validator';
-import { FilterQuery, Model, Types } from 'mongoose';
+import { FilterQuery, Model } from 'mongoose';
 import { Permission } from '../../common/constants/permissions';
 import { ApiEnvelope, ApiErrors } from '../../common/decorators/api-envelope.decorator';
 import { AdminPermissions, CurrentUser } from '../../common/decorators/auth.decorators';
 import { ApiResult } from '../../common/dto/api-response';
-import { buildPaginationMeta } from '../../common/dto/pagination.dto';
+import { buildPaginationMeta, PaginationQueryDto } from '../../common/dto/pagination.dto';
 import type { AuthUser } from '../../common/interfaces/auth-user.interface';
 import { ParseObjectIdPipe } from '../../common/pipes/parse-object-id.pipe';
 import { CSV_BOM, escapeRegex } from '../../common/utils/misc.util';
 import { AuditLogService } from '../audit-logs/audit-log.service';
-import { AuditLog } from '../audit-logs/schemas/audit-log.schema';
 import { HostProfileResponseDto, toHostProfileResponse } from '../hosts/dto/host.dto';
 import { HostsService } from '../hosts/hosts.service';
 import { HostProfile } from '../hosts/schemas/host-profile.schema';
 import { PlatformSettingsService, SettingsMap } from '../platform-settings/platform-settings.service';
-import { AdminAccessService, AdminApprovalsService, AdminDashboardService, AdminUsersService } from './admin.services';
+import { AdminAccessService, AdminApprovalsService, AdminAuditService, AdminDashboardService, AdminSessionsService, AdminUsersService } from './admin.services';
 import {
   AdminAccountDto,
   AdminDashboardDto,
   AdminHostQueryDto,
+  AdminSessionDto,
   AdminUserDetailDto,
   AdminUserListItemDto,
   AdminUserQueryDto,
@@ -191,7 +191,10 @@ export class AdminHostsController {
 @ApiTags('Admin - Settings')
 @Controller('admin')
 export class AdminAccessController {
-  constructor(private readonly access: AdminAccessService) {}
+  constructor(
+    private readonly access: AdminAccessService,
+    private readonly sessionsService: AdminSessionsService,
+  ) {}
 
   @AdminPermissions(Permission.RolesManage)
   @Get('roles')
@@ -251,6 +254,25 @@ export class AdminAccessController {
   }
 
   @AdminPermissions(Permission.RolesManage)
+  @Get('sessions')
+  @ApiOperation({ summary: 'Signed-in admin sessions', description: 'Active (not expired or revoked) sessions of admin accounts, most recently used first.' })
+  @ApiEnvelope(AdminSessionDto, { paginated: true })
+  async sessions(@CurrentUser() user: AuthUser, @Query() query: PaginationQueryDto): Promise<ApiResult<AdminSessionDto[]>> {
+    const { items, meta } = await this.sessionsService.list(user, query.page, query.limit);
+    return ApiResult.paginated(items, meta);
+  }
+
+  @AdminPermissions(Permission.RolesManage)
+  @Delete('sessions/:sessionId')
+  @ApiOperation({ summary: 'Revoke an admin session', description: 'Takes effect immediately: the next request with that session is rejected. Audit-logged.' })
+  @ApiEnvelope(null)
+  @ApiErrors(HttpStatus.NOT_FOUND)
+  async revokeSession(@CurrentUser() user: AuthUser, @Param('sessionId', ParseObjectIdPipe) sessionId: string): Promise<null> {
+    await this.sessionsService.revoke(sessionId, user);
+    return null;
+  }
+
+  @AdminPermissions(Permission.RolesManage)
   @Post('admins/:adminId/reset-2fa')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Reset an admin's two-factor (they must enrol again)" })
@@ -290,36 +312,21 @@ export class AdminApprovalsController {
 @ApiTags('Admin - Compliance')
 @Controller('admin/audit-logs')
 export class AdminAuditController {
-  constructor(private readonly audit: AuditLogService) {}
+  constructor(
+    private readonly audit: AuditLogService,
+    private readonly auditReader: AdminAuditService,
+  ) {}
 
   @AdminPermissions(Permission.AuditRead)
   @Get()
-  @ApiOperation({ summary: 'Audit log viewer' })
+  @ApiOperation({
+    summary: 'Audit log viewer (append-only)',
+    description: 'Filter by actor (id or email), action, target and date range. Entries cannot be edited or deleted through any API.',
+  })
   @ApiEnvelope(AuditEntryDto, { paginated: true })
   async list(@Query() query: AuditQueryDto): Promise<ApiResult<AuditEntryDto[]>> {
-    const filter: FilterQuery<AuditLog> = {};
-    if (query.action) filter.action = query.action;
-    if (query.targetType) filter.targetType = query.targetType;
-    if (query.targetId) filter.targetId = query.targetId;
-    if (query.actorId) filter.actorId = new Types.ObjectId(query.actorId);
-    const { items, total } = await this.audit.list(filter, query.skip, query.limit);
-    return ApiResult.paginated(
-      items.map((e) => ({
-        seq: e.seq,
-        actorId: e.actorId ? String(e.actorId) : null,
-        actorType: e.actorType,
-        action: e.action,
-        targetType: e.targetType,
-        targetId: e.targetId,
-        before: e.before,
-        after: e.after,
-        metadata: e.metadata,
-        ip: e.ip,
-        correlationId: e.correlationId,
-        createdAt: e.createdAt,
-      })),
-      buildPaginationMeta(query.page, query.limit, total),
-    );
+    const { items, meta } = await this.auditReader.list(query);
+    return ApiResult.paginated(items, meta);
   }
 
   @AdminPermissions(Permission.AuditRead)
@@ -342,6 +349,25 @@ export class AdminSettingsController {
   @ApiEnvelope(null)
   all(): Promise<SettingsMap> {
     return this.settings.getAll();
+  }
+
+  @AdminPermissions(Permission.DashboardRead)
+  @Get('fees')
+  @ApiOperation({
+    summary: 'Current fee settings',
+    description: 'percentBps is basis points (250 = 2.5%); flat amounts are kobo. Orders keep the fees they were charged, so changes affect new checkouts only.',
+  })
+  @ApiEnvelope(null)
+  feeSettings() {
+    return this.settings.get('fees');
+  }
+
+  @AdminPermissions(Permission.DashboardRead)
+  @Get('checkout')
+  @ApiOperation({ summary: 'Current checkout settings (max tickets per order, hold minutes, pending-order limit)' })
+  @ApiEnvelope(null)
+  checkoutSettings() {
+    return this.settings.get('checkout');
   }
 
   @AdminPermissions(Permission.FeesManage)
@@ -404,7 +430,7 @@ export class AdminSettingsController {
     AdminAuditController,
     AdminSettingsController,
   ],
-  providers: [AdminAccessService, AdminDashboardService, AdminUsersService, AdminApprovalsService],
+  providers: [AdminAccessService, AdminDashboardService, AdminUsersService, AdminApprovalsService, AdminAuditService, AdminSessionsService],
   exports: [AdminAccessService],
 })
 export class AdminModule {}

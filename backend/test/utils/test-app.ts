@@ -105,8 +105,8 @@ export const bearer = (s: Session | string): [string, string] => ['Authorization
 
 /**
  * Creates a host with verified email + phone, onboarded and ready to create
- * events. By default also links a settlement bank account (Paystack
- * subaccount), which paid events need before publishing.
+ * events. By default also links a payout bank account (Paystack transfer
+ * recipient), which paid events need before publishing.
  */
 export async function createHost(ctx: TestContext, email: string, phone: string, opts: { bank?: boolean } = {}): Promise<Session> {
   const session = await signIn(ctx, email);
@@ -122,7 +122,7 @@ export async function createHost(ctx: TestContext, email: string, phone: string,
 export async function linkBankAccount(ctx: TestContext, host: Session): Promise<string> {
   await ctx.http.post('/api/v1/hosts/me/verification').set(...bearer(host)).send({ legalName: 'Adaeze Chioma Obi' }).expect(201);
   const res = await ctx.http.post('/api/v1/hosts/me/bank-account').set(...bearer(host)).send({ bankCode: '058', accountNumber: '0123456789' }).expect(201);
-  return res.body.data.subaccountCode as string;
+  return res.body.data.recipientCode as string;
 }
 
 export interface EventSetup {

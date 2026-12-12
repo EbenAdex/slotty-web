@@ -27,6 +27,7 @@ export type NotificationDocument = HydratedDocument<Notification>;
 export const NotificationSchema = SchemaFactory.createForClass(Notification);
 NotificationSchema.index({ dedupeKey: 1 }, { unique: true, partialFilterExpression: { dedupeKey: { $type: 'string' } } });
 NotificationSchema.index({ userId: 1, createdAt: -1 });
+NotificationSchema.index({ createdAt: 1, status: 1 }, { partialFilterExpression: { status: 'QUEUED' } });
 NotificationSchema.index({ createdAt: 1 }, { expireAfterSeconds: 180 * 86400 });
 
 /** Attendee opted out of messages from a specific host. */

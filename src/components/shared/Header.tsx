@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Menu, X, Settings, LogIn, UserPlus, LogOut } from "lucide-react";
 import { Logo } from "@/components/Logo";
+import { ThemeToggle } from "@/components/shared/ThemeToggle";
 import { useAuth } from "@/components/shared/AuthProvider";
 import { apiRequest, getStoredTokens, setStoredTokens } from "@/lib/api-client";
 
@@ -194,6 +195,10 @@ export function Header() {
               </Link>
             )}
 
+            <div className="hidden md:block">
+              <ThemeToggle />
+            </div>
+
             <button
               type="button"
               onClick={() => setMobileOpen((prev) => !prev)}
@@ -319,7 +324,7 @@ export function Header() {
               </Link>
             )}
 
-          
+            <ThemeToggle showLabel className="w-full justify-center py-2.5" />
           </div>
         </div>
 

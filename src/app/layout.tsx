@@ -20,7 +20,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
+    <html lang="en" className="dark" suppressHydrationWarning>
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var t=localStorage.getItem('slotty_theme');var m=t==='light'?'light':'dark';var r=document.documentElement;r.classList.remove('dark','light');r.classList.add(m);r.style.colorScheme=m;}catch(e){}})();`,
+          }}
+        />
+      </head>
       <body className="bg-slate-950 text-white antialiased min-h-screen flex flex-col justify-between">
         <MSWProvider>
           <ReactQueryProvider>

@@ -45,4 +45,3 @@ temp_interactive_push.bat
 config.bat
 
 # Editor config is per-developer; never commit auto-run tasks.
-.vscode/

@@ -97,6 +97,215 @@ export interface HostGateStaffDto {
   createdAt?: string;
 }
 
+// ─── Host Profile, Bank Account & Escrow Payouts ──────────────────────────────
+
+export interface NigerianBankDto {
+  name: string;
+  code: string;
+}
+
+export interface HostBankDetailsDto {
+  bankName: string;
+  accountNumberLast4: string;
+  accountName: string;
+  recipientCode: string | null;
+  subaccountCode: string | null;
+  verifiedAt: string;
+}
+
+export interface BankChangeRequestResponseDto {
+  status: "LINKED" | "PENDING";
+  approvalId: string | null;
+  bankName: string;
+  accountNumberLast4: string;
+  accountName: string;
+  nameMatches: boolean;
+  recipientCode: string | null;
+}
+
+export interface HostProfileDto {
+  id: string;
+  userId: string;
+  displayName: string;
+  organisationName?: string;
+  bio?: string;
+  avatarUrl?: string;
+  legalName?: string;
+  verificationStatus: string;
+  verificationNote?: string | null;
+  isVerified: boolean;
+  bankDetails: HostBankDetailsDto | null;
+  recipientCode: string | null;
+  accountName: string | null;
+  socials?: Record<string, string | null>;
+  maxCapacityPerTicketType: number | null;
+  earlyPayoutEnabled: boolean;
+  instantSettlement: boolean;
+  createdAt: string;
+}
+
+export interface EventEscrowItemDto {
+  eventId: string;
+  title: string;
+  endAt: string;
+  eventStatus: string;
+  escrowBalanceMinor: number;
+  pendingRefundsMinor: number;
+  directSettledMinor: number;
+  directDebtMinor: number;
+  releasesAt: string | null;
+  state: "HELD" | "RELEASED" | "FROZEN" | string;
+}
+
+export interface HostPayoutBalanceDto {
+  currency: string;
+  totalEarnedMinor: number;
+  releasedMinor: number;
+  pendingReleaseMinor: number;
+  pendingRefundsMinor: number;
+  paidOutMinor: number;
+  inFlightPayoutsMinor: number;
+  availableMinor: number;
+  earlyAvailableMinor: number;
+  directSettledMinor: number;
+  directDebtMinor: number;
+  owedMinor: number;
+  holdHoursAfterEventEnd: number;
+  events: EventEscrowItemDto[];
+}
+
+export interface HostPayoutItemDto {
+  id: string;
+  reference: string;
+  hostId: string;
+  amountMinor: number;
+  currency: string;
+  status: string;
+  isEarly: boolean;
+  bankName: string;
+  accountNumberLast4: string;
+  accountName: string;
+  requestedAt: string;
+  paidAt?: string | null;
+  decisionNote?: string | null;
+  failureReason?: string | null;
+}
+
+export interface HostRefundItemDto {
+  id: string;
+  orderReference: string;
+  eventId: string;
+  eventTitle?: string;
+  ticketIds: string[];
+  amountMinor: number;
+  hostDeductionMinor: number;
+  hostVerified: boolean;
+  hostVerificationNote: string | null;
+  currency: string;
+  reason: string;
+  status: string;
+  initiator: string;
+  decisionNote?: string | null;
+  failureReason?: string | null;
+  processedAt?: string | null;
+  requiresSecondApproval: boolean;
+  createdAt: string;
+}
+
+export function getMyHostProfile() {
+  return apiRequest<HostProfileDto>("/api/v1/hosts/me");
+}
+
+export function updateMyHostProfile(
+  payload: Partial<{
+    displayName: string;
+    organisationName: string;
+    bio: string;
+    avatarUrl: string;
+    socials: Record<string, string | null>;
+  }>
+) {
+  return apiRequest<HostProfileDto>("/api/v1/hosts/me", {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
+export function submitHostVerification(payload: {
+  legalName: string;
+  socials?: Record<string, string | null>;
+}) {
+  return apiRequest<HostProfileDto>("/api/v1/hosts/me/verification", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function getNigerianBanks(): Promise<NigerianBankDto[]> {
+  const res = await apiRequest<NigerianBankDto[] | { items?: NigerianBankDto[] }>(
+    "/api/v1/hosts/banks"
+  );
+  return Array.isArray(res) ? res : res?.items || [];
+}
+
+export function linkHostBankAccount(payload: {
+  bankCode: string;
+  accountNumber: string;
+}) {
+  return apiRequest<BankChangeRequestResponseDto>("/api/v1/hosts/me/bank-account", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function getHostPayoutBalance() {
+  return apiRequest<HostPayoutBalanceDto>("/api/v1/host/payouts/balance");
+}
+
+export function getHostPayoutHistory(params?: { page?: number; limit?: number }) {
+  const qs = new URLSearchParams();
+  if (params?.page) qs.set("page", String(params.page));
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiRequest<HostPayoutItemDto[] | { items?: HostPayoutItemDto[]; meta?: unknown }>(
+    `/api/v1/host/payouts${suffix}`
+  );
+}
+
+export function requestHostPayout(amountMinor: number) {
+  return apiRequest<HostPayoutItemDto>("/api/v1/host/payouts", {
+    method: "POST",
+    body: { amountMinor },
+  });
+}
+
+export function getHostRefunds(params?: {
+  status?: string;
+  page?: number;
+  limit?: number;
+}) {
+  const qs = new URLSearchParams();
+  if (params?.status) qs.set("status", params.status);
+  if (params?.page) qs.set("page", String(params.page));
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiRequest<HostRefundItemDto[] | { items?: HostRefundItemDto[]; meta?: unknown }>(
+    `/api/v1/host/refunds${suffix}`
+  );
+}
+
+export function confirmHostRefund(refundId: string, note?: string) {
+  return apiRequest<HostRefundItemDto>(
+    `/api/v1/host/refunds/${encodeURIComponent(refundId)}/confirm`,
+    {
+      method: "POST",
+      body: note?.trim() ? { note: note.trim() } : {},
+    }
+  );
+}
+
+// ─── Host Events, Ticket Types, Capacity & Gate Staff ─────────────────────────
+
 export function getHostEventDetail(eventId: string) {
   return apiRequest<HostEventDetailDto>(
     `/api/v1/host/events/${encodeURIComponent(eventId)}`

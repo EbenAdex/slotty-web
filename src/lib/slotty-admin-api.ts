@@ -1,13 +1,76 @@
 import { apiRequest } from "@/lib/api-client";
 import { downloadProtectedFile } from "@/lib/download-file";
 
+// ─── Dashboard ────────────────────────────────────────────────────────────────
+
+export interface AdminDashboardResponse {
+  users: {
+    totalUsers: number;
+    newToday: number;
+    newThisWeek: number;
+    newThisMonth: number;
+    attendeesOnly: number;
+    hostsOnly: number;
+    attendeesAndHosts: number;
+    bySource: Record<string, number>;
+  };
+  growth: Array<{ date: string; newUsers: number }>;
+  visitors: Array<{ date: string; uniqueVisitors: number }>;
+  visitorConversionRate: number | null;
+  totalEvents: number;
+  liveEvents: number;
+  ticketsSold: number;
+  grossSalesMinor: number;
+  slottyFeeRevenueMinor: number;
+  refundedMinor: number;
+  issuedRefundsMinor: number;
+  soldOutEvents: number;
+  anonymousVisitorsTotal: number;
+  dailySeries: Array<{
+    date: string;
+    grossSalesMinor: number;
+    feeRevenueMinor: number;
+    ordersPaid: number;
+    newSignups: number;
+  }>;
+  generatedAt: string;
+  pending: {
+    capacityRequests: number;
+    hostVerifications: number;
+    reportedEvents: number;
+    refundRequests: number;
+    approvals: number;
+    dataRequests: number;
+    disputesAwaitingEvidence: number;
+    breachesAwaitingNdpc: number;
+    newComplaints: number;
+    newContactMessages: number;
+  };
+}
+
+export function getAdminDashboard(days = 30) {
+  return apiRequest<AdminDashboardResponse>(
+    `/api/v1/admin/dashboard?days=${encodeURIComponent(String(days))}`
+  );
+}
+
 // ─── Users & NDPR Data Subject Requests ───────────────────────────────────────
 
-export function searchAdminUsers(params?: { q?: string; status?: string; page?: number }) {
+export function searchAdminUsers(params?: {
+  q?: string;
+  status?: string;
+  role?: string;
+  joinSource?: string;
+  page?: number;
+  limit?: number;
+}) {
   const qs = new URLSearchParams();
   if (params?.q) qs.set("q", params.q);
   if (params?.status) qs.set("status", params.status);
+  if (params?.role) qs.set("role", params.role);
+  if (params?.joinSource) qs.set("joinSource", params.joinSource);
   if (params?.page) qs.set("page", String(params.page));
+  if (params?.limit) qs.set("limit", String(params.limit));
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
   return apiRequest<unknown>(`/api/v1/admin/users${suffix}`);
 }
@@ -68,15 +131,127 @@ export function exportAdminUserData(userId: string) {
   );
 }
 
+// ─── NDPC Data Breaches ───────────────────────────────────────────────────────
+
+export function getAdminBreaches(params?: {
+  status?: "OPEN" | "CLOSED";
+  page?: number;
+  limit?: number;
+}) {
+  const qs = new URLSearchParams();
+  if (params?.status) qs.set("status", params.status);
+  if (params?.page) qs.set("page", String(params.page));
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiRequest<unknown>(`/api/v1/admin/privacy/breaches${suffix}`);
+}
+
+export function createAdminBreach(payload: {
+  title: string;
+  severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" | string;
+  affectedUsersCount: number;
+  detectedAt: string;
+  summary: string;
+  note?: string;
+}) {
+  return apiRequest("/api/v1/admin/privacy/breaches", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function addAdminBreachNote(id: string, note: string) {
+  return apiRequest(`/api/v1/admin/privacy/breaches/${encodeURIComponent(id)}/notes`, {
+    method: "POST",
+    body: { note },
+  });
+}
+
+export function markAdminBreachNdpcNotified(
+  id: string,
+  payload: { reportedAt?: string; reference?: string; note: string }
+) {
+  return apiRequest(
+    `/api/v1/admin/privacy/breaches/${encodeURIComponent(id)}/ndpc-notified`,
+    {
+      method: "POST",
+      body: payload,
+    }
+  );
+}
+
+export function closeAdminBreach(
+  id: string,
+  payload: { note: string; ndpcNotRequiredReason?: string }
+) {
+  return apiRequest(`/api/v1/admin/privacy/breaches/${encodeURIComponent(id)}/close`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
 // ─── Hosts & Events Moderation ────────────────────────────────────────────────
+
+export function getAdminHosts(params?: {
+  verificationStatus?: string;
+  q?: string;
+  page?: number;
+  limit?: number;
+}) {
+  const qs = new URLSearchParams();
+  if (params?.verificationStatus) qs.set("verificationStatus", params.verificationStatus);
+  if (params?.q) qs.set("q", params.q);
+  if (params?.page) qs.set("page", String(params.page));
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiRequest<unknown>(`/api/v1/admin/hosts${suffix}`);
+}
+
+export function verifyAdminHost(
+  hostId: string,
+  payload: { decision: "APPROVE" | "REJECT"; note?: string }
+) {
+  return apiRequest(
+    `/api/v1/admin/hosts/${encodeURIComponent(hostId)}/verification`,
+    {
+      method: "POST",
+      body: payload,
+    }
+  );
+}
 
 export function updateAdminHostLimits(
   hostId: string,
-  payload: { maxEventCapacity?: number; earlyPayoutEligible?: boolean }
+  payload: {
+    maxCapacityOverride?: number | null;
+    earlyPayoutEnabled?: boolean;
+    instantSettlement?: boolean;
+    note?: string;
+    maxEventCapacity?: number;
+    earlyPayoutEligible?: boolean;
+  }
 ) {
+  const body: Record<string, unknown> = {};
+  if (payload.maxCapacityOverride !== undefined) {
+    body.maxCapacityOverride = payload.maxCapacityOverride;
+  } else if (payload.maxEventCapacity !== undefined) {
+    body.maxCapacityOverride = payload.maxEventCapacity;
+  }
+  if (payload.earlyPayoutEnabled !== undefined) {
+    body.earlyPayoutEnabled = payload.earlyPayoutEnabled;
+  } else if (payload.earlyPayoutEligible !== undefined) {
+    body.earlyPayoutEnabled = payload.earlyPayoutEligible;
+  }
+  if (payload.instantSettlement !== undefined) {
+    body.instantSettlement = payload.instantSettlement;
+  }
+  if (payload.note !== undefined) {
+    body.note = payload.note;
+  }
+
   return apiRequest(`/api/v1/admin/hosts/${encodeURIComponent(hostId)}/limits`, {
     method: "PATCH",
-    body: payload,
+    body,
   });
 }
 
@@ -117,14 +292,47 @@ export function cancelAdminEvent(eventId: string, reason: string) {
   });
 }
 
-// ─── Transactions, Payouts, Refunds & Second-Approvals ────────────────────────
+// ─── Orders, Escrow Payouts, Refunds, Disputes & Second-Approvals ─────────────
 
-export function getAdminTransactions(params?: { status?: string; q?: string }) {
+export function getAdminOrders(params?: {
+  status?: string;
+  search?: string;
+  page?: number;
+  limit?: number;
+}) {
   const qs = new URLSearchParams();
   if (params?.status) qs.set("status", params.status);
-  if (params?.q) qs.set("q", params.q);
+  if (params?.search) qs.set("search", params.search);
+  if (params?.page) qs.set("page", String(params.page));
+  if (params?.limit) qs.set("limit", String(params.limit));
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
-  return apiRequest<unknown>(`/api/v1/admin/transactions${suffix}`);
+  return apiRequest<unknown>(`/api/v1/admin/orders${suffix}`);
+}
+
+export function reconcileAdminOrder(orderId: string, note: string) {
+  return apiRequest(`/api/v1/admin/orders/${encodeURIComponent(orderId)}/reconcile`, {
+    method: "POST",
+    body: { note },
+  });
+}
+
+export function getAdminTransactions(params?: { status?: string; q?: string }) {
+  return getAdminOrders({ status: params?.status, search: params?.q });
+}
+
+export function getAdminPayouts(params?: {
+  status?: string;
+  hostId?: string;
+  page?: number;
+  limit?: number;
+}) {
+  const qs = new URLSearchParams();
+  if (params?.status) qs.set("status", params.status);
+  if (params?.hostId) qs.set("hostId", params.hostId);
+  if (params?.page) qs.set("page", String(params.page));
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiRequest<unknown>(`/api/v1/admin/payouts${suffix}`);
 }
 
 export function getAdminHostPayoutBalance(hostId: string) {
@@ -135,9 +343,55 @@ export function getAdminHostPayoutBalance(hostId: string) {
 
 export function decideAdminPayout(
   payoutId: string,
-  payload: { decision: "APPROVE" | "REJECT"; reason?: string }
+  payload: { decision: "APPROVE" | "REJECT"; note?: string; reason?: string }
 ) {
   return apiRequest(`/api/v1/admin/payouts/${encodeURIComponent(payoutId)}/decision`, {
+    method: "POST",
+    body: {
+      decision: payload.decision,
+      note: payload.note ?? payload.reason,
+    },
+  });
+}
+
+export function approveAdminPayout(payoutId: string, note?: string) {
+  return apiRequest(`/api/v1/admin/payouts/${encodeURIComponent(payoutId)}/approve`, {
+    method: "POST",
+    body: note ? { note } : {},
+  });
+}
+
+export function rejectAdminPayout(payoutId: string, note?: string) {
+  return apiRequest(`/api/v1/admin/payouts/${encodeURIComponent(payoutId)}/reject`, {
+    method: "POST",
+    body: note ? { note } : {},
+  });
+}
+
+export function getAdminRefunds(params?: {
+  status?: string;
+  page?: number;
+  limit?: number;
+}) {
+  const qs = new URLSearchParams();
+  if (params?.status) qs.set("status", params.status);
+  if (params?.page) qs.set("page", String(params.page));
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiRequest<unknown>(`/api/v1/admin/refunds${suffix}`);
+}
+
+export function decideAdminRefund(
+  refundId: string,
+  payload: {
+    decision: "APPROVE" | "REJECT";
+    note?: string;
+    hostVerified?: boolean;
+    hostVerificationNote?: string;
+    coverShortfall?: boolean;
+  }
+) {
+  return apiRequest(`/api/v1/admin/refunds/${encodeURIComponent(refundId)}/decision`, {
     method: "POST",
     body: payload,
   });
@@ -149,8 +403,39 @@ export function retryAdminRefund(refundId: string) {
   });
 }
 
-export function getAdminApprovals() {
-  return apiRequest<unknown>("/api/v1/admin/approvals");
+export function getAdminDisputes(params?: {
+  status?: string;
+  page?: number;
+  limit?: number;
+}) {
+  const qs = new URLSearchParams();
+  if (params?.status) qs.set("status", params.status);
+  if (params?.page) qs.set("page", String(params.page));
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiRequest<unknown>(`/api/v1/admin/disputes${suffix}`);
+}
+
+export function syncAdminDisputes() {
+  return apiRequest<{ synced: number }>("/api/v1/admin/disputes/sync", {
+    method: "POST",
+  });
+}
+
+export function getAdminDisputeDetail(id: string) {
+  return apiRequest<unknown>(`/api/v1/admin/disputes/${encodeURIComponent(id)}`);
+}
+
+export function submitAdminDisputeEvidence(id: string, note: string) {
+  return apiRequest(`/api/v1/admin/disputes/${encodeURIComponent(id)}/evidence`, {
+    method: "POST",
+    body: { note },
+  });
+}
+
+export function getAdminApprovals(status?: string) {
+  const suffix = status ? `?status=${encodeURIComponent(status)}` : "";
+  return apiRequest<unknown>(`/api/v1/admin/approvals${suffix}`);
 }
 
 export function decideAdminApproval(
@@ -162,6 +447,75 @@ export function decideAdminApproval(
     {
       method: "POST",
       body: payload,
+    }
+  );
+}
+
+// ─── Support, Complaints & Contact Messages ───────────────────────────────────
+
+export function getAdminComplaints(params?: {
+  status?: string;
+  page?: number;
+  limit?: number;
+}) {
+  const qs = new URLSearchParams();
+  if (params?.status) qs.set("status", params.status);
+  if (params?.page) qs.set("page", String(params.page));
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiRequest<unknown>(`/api/v1/admin/complaints${suffix}`);
+}
+
+export function acknowledgeAdminComplaint(id: string, message?: string) {
+  return apiRequest(`/api/v1/admin/complaints/${encodeURIComponent(id)}/acknowledge`, {
+    method: "POST",
+    body: message?.trim() ? { message: message.trim() } : {},
+  });
+}
+
+export function respondAdminComplaint(id: string, message: string) {
+  return apiRequest(`/api/v1/admin/complaints/${encodeURIComponent(id)}/respond`, {
+    method: "POST",
+    body: { message },
+  });
+}
+
+export function resolveAdminComplaint(id: string, note: string) {
+  return apiRequest(`/api/v1/admin/complaints/${encodeURIComponent(id)}/resolve`, {
+    method: "POST",
+    body: { note },
+  });
+}
+
+export function getAdminContactMessages(params?: {
+  status?: string;
+  page?: number;
+  limit?: number;
+}) {
+  const qs = new URLSearchParams();
+  if (params?.status) qs.set("status", params.status);
+  if (params?.page) qs.set("page", String(params.page));
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiRequest<unknown>(`/api/v1/admin/contact-messages${suffix}`);
+}
+
+export function respondAdminContactMessage(id: string, message: string) {
+  return apiRequest(
+    `/api/v1/admin/contact-messages/${encodeURIComponent(id)}/respond`,
+    {
+      method: "POST",
+      body: { message },
+    }
+  );
+}
+
+export function resolveAdminContactMessage(id: string, note: string) {
+  return apiRequest(
+    `/api/v1/admin/contact-messages/${encodeURIComponent(id)}/resolve`,
+    {
+      method: "POST",
+      body: { note },
     }
   );
 }
@@ -239,7 +593,11 @@ export function getAdminCities() {
   return apiRequest<unknown>("/api/v1/admin/cities");
 }
 
-export function createAdminCity(payload: { name: string; state?: string; isActive?: boolean }) {
+export function createAdminCity(payload: {
+  name: string;
+  state?: string;
+  isActive?: boolean;
+}) {
   return apiRequest("/api/v1/admin/cities", { method: "POST", body: payload });
 }
 
@@ -271,7 +629,7 @@ export function deleteAdminBanner(id: string) {
   });
 }
 
-// ─── RBAC Roles, Admin Accounts & Audit Logs ──────────────────────────────────
+// ─── RBAC Roles, Admin Accounts, Sessions & Audit Logs ────────────────────────
 
 export function getAdminRoles() {
   return apiRequest<unknown>("/api/v1/admin/roles");
@@ -325,10 +683,29 @@ export function resetAdminAccount2FA(adminId: string) {
   });
 }
 
-export function getAdminAuditLogs(params?: { page?: number; action?: string }) {
+export function getAdminSessions(params?: { page?: number; limit?: number }) {
+  const qs = new URLSearchParams();
+  if (params?.page) qs.set("page", String(params.page));
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiRequest<unknown>(`/api/v1/admin/sessions${suffix}`);
+}
+
+export function revokeAdminSession(sessionId: string) {
+  return apiRequest(`/api/v1/admin/sessions/${encodeURIComponent(sessionId)}`, {
+    method: "DELETE",
+  });
+}
+
+export function getAdminAuditLogs(params?: {
+  page?: number;
+  action?: string;
+  actor?: string;
+}) {
   const qs = new URLSearchParams();
   if (params?.page) qs.set("page", String(params.page));
   if (params?.action) qs.set("action", params.action);
+  if (params?.actor) qs.set("actor", params.actor);
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
   return apiRequest<unknown>(`/api/v1/admin/audit-logs${suffix}`);
 }

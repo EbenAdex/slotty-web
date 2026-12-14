@@ -79,13 +79,16 @@ export default function AdminPlatformSettingsAndCmsPage() {
   const [bannerErr, setBannerErr] = useState<string | null>(null);
 
   // Policy states
-  const [feePercent, setFeePercent] = useState("3.5");
-  const [feeFlatNaira, setFeeFlatNaira] = useState("100");
-  const [feeBearer, setFeeBearer] = useState("BUYER");
+  const [feePercent, setFeePercent] = useState("5");
+  const [feeFlatNaira, setFeeFlatNaira] = useState("0");
+  const [feeBearer, setFeeBearer] = useState("HOST");
+  const [usesLegacyWhoPays, setUsesLegacyWhoPays] = useState(false);
+  const [buyerPaysProcessingFee, setBuyerPaysProcessingFee] = useState(true);
   const [chargeFreeEvents, setChargeFreeEvents] = useState(false);
 
   const [payoutHoldHours, setPayoutHoldHours] = useState("24");
   const [allowEarlyPayout, setAllowEarlyPayout] = useState(false);
+  const [instantSettlementEnabled, setInstantSettlementEnabled] = useState(false);
 
   const [unverifiedCap, setUnverifiedCap] = useState("200");
   const [verifiedCap, setVerifiedCap] = useState("5000");
@@ -93,6 +96,7 @@ export default function AdminPlatformSettingsAndCmsPage() {
   const [requirePrePublishReview, setRequirePrePublishReview] = useState(true);
 
   const [largeRefundThresholdNaira, setLargeRefundThresholdNaira] = useState("100000");
+  const [autoApproveHostConfirmed, setAutoApproveHostConfirmed] = useState(true);
 
   const [maxTicketsPerOrder, setMaxTicketsPerOrder] = useState("10");
   const [reservationTtlMinutes, setReservationTtlMinutes] = useState("15");
@@ -127,30 +131,56 @@ export default function AdminPlatformSettingsAndCmsPage() {
         if (s.fees.percentage !== undefined) setFeePercent(String(s.fees.percentage));
         if (s.fees.flatMinor !== undefined)
           setFeeFlatNaira(String(Number(s.fees.flatMinor) / 100));
-        if (typeof s.fees.whoPays === "string") setFeeBearer(s.fees.whoPays);
+
+        const hasLegacyWhoPays =
+          "whoPays" in s.fees && !("defaultFeeBearer" in s.fees);
+        setUsesLegacyWhoPays(hasLegacyWhoPays);
+
+        const bearer =
+          typeof s.fees.defaultFeeBearer === "string"
+            ? s.fees.defaultFeeBearer
+            : typeof s.fees.whoPays === "string"
+            ? s.fees.whoPays
+            : undefined;
+        if (bearer) setFeeBearer(bearer);
+
+        if (typeof s.fees.buyerPaysProcessingFee === "boolean")
+          setBuyerPaysProcessingFee(s.fees.buyerPaysProcessingFee);
         if (typeof s.fees.freeEventsCharged === "boolean")
           setChargeFreeEvents(s.fees.freeEventsCharged);
       }
+
       if (s?.payouts) {
         if (s.payouts.holdHours !== undefined)
           setPayoutHoldHours(String(s.payouts.holdHours));
         if (typeof s.payouts.earlyPayoutEnabled === "boolean")
           setAllowEarlyPayout(s.payouts.earlyPayoutEnabled);
+        if (typeof s.payouts.instantSettlementEnabled === "boolean")
+          setInstantSettlementEnabled(s.payouts.instantSettlementEnabled);
       }
+
       if (s?.hostLimits) {
         if (s.hostLimits.unverifiedMaxCapacity !== undefined)
           setUnverifiedCap(String(s.hostLimits.unverifiedMaxCapacity));
         if (s.hostLimits.verifiedMaxCapacity !== undefined)
           setVerifiedCap(String(s.hostLimits.verifiedMaxCapacity));
       }
+
       if (s?.moderation && typeof s.moderation.reviewBeforePublish === "boolean") {
         setRequirePrePublishReview(s.moderation.reviewBeforePublish);
       }
-      if (s?.refunds && s.refunds.secondApprovalThresholdMinor !== undefined) {
-        setLargeRefundThresholdNaira(
-          String(Number(s.refunds.secondApprovalThresholdMinor) / 100)
-        );
+
+      if (s?.refunds) {
+        if (s.refunds.secondApprovalThresholdMinor !== undefined) {
+          setLargeRefundThresholdNaira(
+            String(Number(s.refunds.secondApprovalThresholdMinor) / 100)
+          );
+        }
+        if (typeof s.refunds.autoApproveHostConfirmed === "boolean") {
+          setAutoApproveHostConfirmed(s.refunds.autoApproveHostConfirmed);
+        }
       }
+
       if (s?.checkout) {
         if (s.checkout.maxTicketsPerOrder !== undefined)
           setMaxTicketsPerOrder(String(s.checkout.maxTicketsPerOrder));
@@ -167,7 +197,7 @@ export default function AdminPlatformSettingsAndCmsPage() {
   }, []);
 
   useEffect(() => {
-    loadAll();
+    void loadAll();
   }, [loadAll]);
 
   const runAction = async (key: string, fn: () => Promise<unknown>, okMsg: string) => {
@@ -216,7 +246,11 @@ export default function AdminPlatformSettingsAndCmsPage() {
             { key: "policies", label: "Platform Policies", icon: Sliders },
             { key: "categories", label: `Categories (${categories.length})`, icon: Tag },
             { key: "cities", label: `Cities (${cities.length})`, icon: MapPin },
-            { key: "banners", label: `Homepage Banners (${banners.length})`, icon: ImageIcon },
+            {
+              key: "banners",
+              label: `Homepage Banners (${banners.length})`,
+              icon: ImageIcon,
+            },
           ] as const
         ).map((item) => {
           const Icon = item.icon;
@@ -258,25 +292,30 @@ export default function AdminPlatformSettingsAndCmsPage() {
                       patchAdminFeeSettings({
                         percentage: Number(feePercent),
                         flatMinor: Math.round(Number(feeFlatNaira) * 100),
-                        whoPays: feeBearer,
+                        ...(usesLegacyWhoPays
+                          ? { whoPays: feeBearer }
+                          : { defaultFeeBearer: feeBearer }),
+                        buyerPaysProcessingFee,
                         freeEventsCharged: chargeFreeEvents,
                       }),
-                    "Platform fee settings saved."
+                    "Platform commission & fee rules saved."
                   );
                 }}
                 className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 space-y-3"
               >
                 <h2 className="text-sm font-extrabold font-mono uppercase text-[#9ee04a]">
-                  1. Ticket Fee Rules
+                  1. Ticket Commission & Fee Rules
                 </h2>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] font-mono text-white/65 mb-1">
-                      Platform %
+                      Slotty Commission (%)
                     </label>
                     <input
                       type="number"
                       step="0.1"
+                      min={0}
+                      max={100}
                       value={feePercent}
                       onChange={(e) => setFeePercent(e.target.value)}
                       className="w-full rounded-xl border border-white/15 bg-[#171717] p-2.5 text-xs text-white"
@@ -288,6 +327,7 @@ export default function AdminPlatformSettingsAndCmsPage() {
                     </label>
                     <input
                       type="number"
+                      min={0}
                       value={feeFlatNaira}
                       onChange={(e) => setFeeFlatNaira(e.target.value)}
                       className="w-full rounded-xl border border-white/15 bg-[#171717] p-2.5 text-xs text-white"
@@ -296,18 +336,27 @@ export default function AdminPlatformSettingsAndCmsPage() {
                 </div>
                 <div>
                   <label className="block text-[11px] font-mono text-white/65 mb-1">
-                    Fee Bearer
+                    Default Commission Bearer
                   </label>
                   <select
                     value={feeBearer}
                     onChange={(e) => setFeeBearer(e.target.value)}
                     className="w-full rounded-xl border border-white/15 bg-[#171717] p-2.5 text-xs font-mono text-white"
                   >
-                    <option value="BUYER">BUYER (Added at Checkout)</option>
-                    <option value="HOST">HOST (Deducted from Settlement)</option>
-                    <option value="SPLIT">SPLIT (50/50)</option>
+                    <option value="HOST">HOST (Deducted from Host Settlement)</option>
+                    <option value="BUYER">BUYER (Added to Checkout Total)</option>
+                    <option value="SPLIT">SPLIT (50/50 Host & Buyer)</option>
                   </select>
                 </div>
+                <label className="flex items-center gap-2 text-xs font-mono text-white/75">
+                  <input
+                    type="checkbox"
+                    checked={buyerPaysProcessingFee}
+                    onChange={(e) => setBuyerPaysProcessingFee(e.target.checked)}
+                    className="accent-[#9ee04a]"
+                  />
+                  <span>Pass Paystack payment processing fee to buyer</span>
+                </label>
                 <label className="flex items-center gap-2 text-xs font-mono text-white/75">
                   <input
                     type="checkbox"
@@ -337,14 +386,15 @@ export default function AdminPlatformSettingsAndCmsPage() {
                       patchAdminPayoutSettings({
                         holdHours: Number(payoutHoldHours),
                         earlyPayoutEnabled: allowEarlyPayout,
+                        instantSettlementEnabled,
                       }),
-                    "Escrow payout policy saved."
+                    "Escrow & settlement payout policy saved."
                   );
                 }}
                 className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 space-y-3"
               >
                 <h2 className="text-sm font-extrabold font-mono uppercase text-[#9ee04a]">
-                  2. Escrow & Payout Schedule
+                  2. Escrow & Settlement Schedule
                 </h2>
                 <div>
                   <label className="block text-[11px] font-mono text-white/65 mb-1">
@@ -365,7 +415,16 @@ export default function AdminPlatformSettingsAndCmsPage() {
                     onChange={(e) => setAllowEarlyPayout(e.target.checked)}
                     className="accent-[#9ee04a]"
                   />
-                  <span>Enable early payouts for verified hosts</span>
+                  <span>Allow early escrow payouts for enabled hosts</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs font-mono text-indigo-300">
+                  <input
+                    type="checkbox"
+                    checked={instantSettlementEnabled}
+                    onChange={(e) => setInstantSettlementEnabled(e.target.checked)}
+                    className="accent-indigo-400"
+                  />
+                  <span>Enable Paystack instant split settlement globally</span>
                 </label>
                 <button
                   type="submit"
@@ -432,7 +491,7 @@ export default function AdminPlatformSettingsAndCmsPage() {
                 </button>
               </form>
 
-              {/* Moderation & Large Refund Threshold */}
+              {/* Moderation & Refund Policy */}
               <div className="space-y-5">
                 <form
                   onSubmit={(e) => {
@@ -480,18 +539,19 @@ export default function AdminPlatformSettingsAndCmsPage() {
                           secondApprovalThresholdMinor: Math.round(
                             Number(largeRefundThresholdNaira) * 100
                           ),
+                          autoApproveHostConfirmed,
                         }),
-                      "Large refund second-approval threshold saved."
+                      "Refund approval policy saved."
                     );
                   }}
                   className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 space-y-3"
                 >
                   <h2 className="text-sm font-extrabold font-mono uppercase text-[#9ee04a]">
-                    5. Large Refund Second-Approval Threshold
+                    5. Refund Approval & Escrow Rules
                   </h2>
                   <div>
                     <label className="block text-[11px] font-mono text-white/65 mb-1">
-                      Threshold Amount (₦)
+                      Large Refund Second-Approval Threshold (₦)
                     </label>
                     <input
                       type="number"
@@ -501,13 +561,24 @@ export default function AdminPlatformSettingsAndCmsPage() {
                       className="w-full rounded-xl border border-white/15 bg-[#171717] p-2.5 text-xs text-white"
                     />
                   </div>
+                  <label className="flex items-center gap-2 text-xs font-mono text-white/80">
+                    <input
+                      type="checkbox"
+                      checked={autoApproveHostConfirmed}
+                      onChange={(e) => setAutoApproveHostConfirmed(e.target.checked)}
+                      className="accent-[#9ee04a]"
+                    />
+                    <span>
+                      Auto-approve host-confirmed buyer refunds covered by event escrow
+                    </span>
+                  </label>
                   <button
                     type="submit"
                     disabled={busyKey === "refunds"}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-[#9ee04a] px-4 py-2 text-xs font-mono font-extrabold uppercase text-black"
                   >
                     <Save className="h-3.5 w-3.5" />
-                    <span>Save Refund Threshold</span>
+                    <span>Save Refund Policy</span>
                   </button>
                 </form>
               </div>

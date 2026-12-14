@@ -9,19 +9,46 @@ import {
   Loader2,
   AlertCircle,
   CheckCircle2,
+  Landmark,
+  Zap,
+  Search,
+  RefreshCw,
 } from "lucide-react";
-import { apiRequest, ApiError } from "@/lib/api-client";
-import { updateAdminHostLimits, suspendAdminHost } from "@/lib/slotty-admin-api";
+import { ApiError } from "@/lib/api-client";
+import {
+  getAdminHosts,
+  suspendAdminHost,
+  updateAdminHostLimits,
+  verifyAdminHost,
+} from "@/lib/slotty-admin-api";
 
 interface AdminHostItem {
   id: string;
+  userId?: string;
+  organisationName?: string;
   organizationName?: string;
   displayName?: string;
+  legalName?: string;
   email?: string;
   verificationStatus?: string;
+  verificationNote?: string | null;
+  isVerified?: boolean;
   status?: string;
-  maxEventCapacity?: number;
+  bankDetails?: {
+    bankName: string;
+    accountNumberLast4: string;
+    accountName: string;
+    recipientCode: string | null;
+    subaccountCode: string | null;
+    verifiedAt: string;
+  } | null;
+  recipientCode?: string | null;
+  accountName?: string | null;
+  maxCapacityPerTicketType?: number | null;
+  maxEventCapacity?: number | null;
+  earlyPayoutEnabled?: boolean;
   earlyPayoutEligible?: boolean;
+  instantSettlement?: boolean;
 }
 
 function toHostList(res: unknown): AdminHostItem[] {
@@ -34,17 +61,38 @@ function toHostList(res: unknown): AdminHostItem[] {
   return [];
 }
 
+function getErrMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) return err.message;
+  if (err && typeof err === "object" && "message" in err && typeof err.message === "string") {
+    return err.message;
+  }
+  return fallback;
+}
+
 export default function AdminHostsPage() {
   const [hosts, setHosts] = useState<AdminHostItem[]>([]);
+  const [statusFilter, setStatusFilter] = useState<string>("");
+  const [searchQuery, setSearchQuery] = useState<string>("");
+
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
   const [bannerErr, setBannerErr] = useState<string | null>(null);
 
-  // Per-host limits modal
+  // Per-host limits & settlement modal
   const [limitsHost, setLimitsHost] = useState<AdminHostItem | null>(null);
+  const [useDefaultCap, setUseDefaultCap] = useState(true);
   const [capInput, setCapInput] = useState("500");
   const [earlyPayout, setEarlyPayout] = useState(false);
+  const [instantSettlement, setInstantSettlement] = useState(false);
+  const [limitsNote, setLimitsNote] = useState("");
+
+  // Verification note modal
+  const [verifyTarget, setVerifyTarget] = useState<{
+    host: AdminHostItem;
+    decision: "APPROVE" | "REJECT";
+  } | null>(null);
+  const [verifyNote, setVerifyNote] = useState("");
 
   // Suspend host modal
   const [suspendHost, setSuspendHost] = useState<AdminHostItem | null>(null);
@@ -54,34 +102,46 @@ export default function AdminHostsPage() {
   const loadHosts = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiRequest<unknown>("/api/v1/admin/hosts");
+      const res = await getAdminHosts({
+        verificationStatus: statusFilter || undefined,
+        q: searchQuery.trim() || undefined,
+        limit: 50,
+      });
       setHosts(toHostList(res));
     } catch (err) {
-      setBannerErr(err instanceof ApiError ? err.message : "Failed to load hosts.");
+      setBannerErr(getErrMessage(err, "Failed to load hosts."));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [statusFilter, searchQuery]);
 
   useEffect(() => {
-    loadHosts();
+    void loadHosts();
   }, [loadHosts]);
 
-  const handleVerification = async (hostId: string, approved: boolean) => {
+  const handleConfirmVerification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!verifyTarget) return;
+    const { host, decision } = verifyTarget;
+
     setBannerErr(null);
-    setBusyKey(`verify-${hostId}`);
+    setBannerMsg(null);
+    setBusyKey(`verify-${host.id}`);
     try {
-      await apiRequest(`/api/v1/admin/hosts/${encodeURIComponent(hostId)}/verification`, {
-        method: "POST",
-        body: {
-          decision: approved ? "APPROVE" : "REJECT",
-          approved,
-        },
+      await verifyAdminHost(host.id, {
+        decision,
+        note: verifyNote.trim() || undefined,
       });
-      setBannerMsg(approved ? "Host verified badge granted." : "Host verification rejected.");
+      setBannerMsg(
+        decision === "APPROVE"
+          ? "Host verified badge granted."
+          : "Host verification rejected."
+      );
+      setVerifyTarget(null);
+      setVerifyNote("");
       await loadHosts();
     } catch (err) {
-      setBannerErr(err instanceof ApiError ? err.message : "Verification update failed.");
+      setBannerErr(getErrMessage(err, "Verification update failed."));
     } finally {
       setBusyKey(null);
     }
@@ -91,17 +151,21 @@ export default function AdminHostsPage() {
     e.preventDefault();
     if (!limitsHost) return;
     setBannerErr(null);
+    setBannerMsg(null);
     setBusyKey(`limits-${limitsHost.id}`);
     try {
       await updateAdminHostLimits(limitsHost.id, {
-        maxEventCapacity: Number(capInput),
-        earlyPayoutEligible: earlyPayout,
+        maxCapacityOverride: useDefaultCap ? null : Number(capInput),
+        earlyPayoutEnabled: earlyPayout,
+        instantSettlement,
+        note: limitsNote.trim() || undefined,
       });
-      setBannerMsg("Host capacity & payout limits updated.");
+      setBannerMsg("Host capacity, early payout & settlement mode updated.");
       setLimitsHost(null);
+      setLimitsNote("");
       await loadHosts();
     } catch (err) {
-      setBannerErr(err instanceof ApiError ? err.message : "Could not update host limits.");
+      setBannerErr(getErrMessage(err, "Could not update host limits."));
     } finally {
       setBusyKey(null);
     }
@@ -111,6 +175,7 @@ export default function AdminHostsPage() {
     e.preventDefault();
     if (!suspendHost || !suspendReason.trim()) return;
     setBannerErr(null);
+    setBannerMsg(null);
     setBusyKey(`suspend-${suspendHost.id}`);
     try {
       await suspendAdminHost(suspendHost.id, {
@@ -122,7 +187,7 @@ export default function AdminHostsPage() {
       setSuspendReason("");
       await loadHosts();
     } catch (err) {
-      setBannerErr(err instanceof ApiError ? err.message : "Host suspension failed.");
+      setBannerErr(getErrMessage(err, "Host suspension failed."));
     } finally {
       setBusyKey(null);
     }
@@ -130,11 +195,50 @@ export default function AdminHostsPage() {
 
   return (
     <div className="space-y-6 text-white">
-      <div>
-        <p className="text-xs font-mono uppercase tracking-wider text-[#9ee04a]">
-          Organizer Compliance & Risk
-        </p>
-        <h1 className="text-2xl font-black tracking-tight mt-0.5">Hosts & Verification</h1>
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <p className="text-xs font-mono uppercase tracking-wider text-[#9ee04a]">
+            Organizer Compliance, Bank Recipients & Settlement Mode
+          </p>
+          <h1 className="text-2xl font-black tracking-tight mt-0.5">
+            Hosts & Verification
+          </h1>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="h-3.5 w-3.5 text-white/40 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Search host display name..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-8 pr-3 py-1.5 rounded-xl bg-[#161616] border border-white/15 text-xs font-mono text-white placeholder:text-white/40 focus:outline-none focus:border-[#9ee04a]"
+            />
+          </div>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="px-3 py-1.5 rounded-xl bg-[#161616] border border-white/15 text-xs font-mono text-white"
+          >
+            <option value="">All Verification States</option>
+            <option value="PENDING">PENDING</option>
+            <option value="VERIFIED">VERIFIED</option>
+            <option value="REJECTED">REJECTED</option>
+            <option value="UNVERIFIED">UNVERIFIED</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => void loadHosts()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#141414] px-3 py-1.5 text-xs font-mono font-bold text-white/80 hover:text-white"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
 
       {bannerErr && (
@@ -158,44 +262,129 @@ export default function AdminHostsPage() {
           </div>
         ) : hosts.length === 0 ? (
           <p className="py-10 text-center text-xs font-mono text-white/55">
-            No hosts found.
+            No hosts match the current filter.
           </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs font-mono">
               <thead className="border-b border-white/10 bg-[#141414] text-white/55 uppercase">
                 <tr>
-                  <th className="py-3 px-4">Host</th>
+                  <th className="py-3 px-4">Host / Legal Entity</th>
                   <th className="py-3 px-4">Verification</th>
-                  <th className="py-3 px-4">Capacity / Early Payout</th>
+                  <th className="py-3 px-4">Payout Bank & Recipient</th>
+                  <th className="py-3 px-4">Cap & Settlement</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/10">
                 {hosts.map((h) => {
-                  const name = h.organizationName || h.displayName || h.id;
-                  const vStatus = (h.verificationStatus || h.status || "PENDING").toUpperCase();
+                  const displayName =
+                    h.displayName || h.organisationName || h.organizationName || h.id;
+                  const orgName = h.organisationName || h.organizationName;
+                  const vStatus = (
+                    h.verificationStatus ||
+                    h.status ||
+                    "UNVERIFIED"
+                  ).toUpperCase();
+                  const capValue =
+                    h.maxCapacityPerTicketType ?? h.maxEventCapacity ?? null;
+                  const isEarly = Boolean(
+                    h.earlyPayoutEnabled ?? h.earlyPayoutEligible
+                  );
+                  const isInstant = Boolean(h.instantSettlement);
+
                   return (
                     <tr key={h.id}>
-                      <td className="py-3.5 px-4">
-                        <div className="font-bold text-white">{name}</div>
-                        <div className="text-[11px] text-white/55">{h.email || h.id}</div>
+                      <td className="py-3.5 px-4 align-top space-y-0.5">
+                        <div className="font-bold text-white">{displayName}</div>
+                        {orgName && orgName !== displayName && (
+                          <div className="text-[11px] text-white/65">{orgName}</div>
+                        )}
+                        {h.legalName && (
+                          <div className="text-[11px] text-white/55">
+                            Legal: {h.legalName}
+                          </div>
+                        )}
+                        {h.email && (
+                          <div className="text-[10px] text-white/45">{h.email}</div>
+                        )}
                       </td>
-                      <td className="py-3.5 px-4">
-                        <span className="rounded-full border border-white/15 bg-white/5 px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#9ee04a]">
+
+                      <td className="py-3.5 px-4 align-top space-y-1">
+                        <span
+                          className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                            vStatus === "VERIFIED"
+                              ? "border-[#9ee04a]/40 bg-[#9ee04a]/15 text-[#9ee04a]"
+                              : vStatus === "REJECTED"
+                              ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
+                              : "border-white/15 bg-white/5 text-amber-300"
+                          }`}
+                        >
                           {vStatus}
                         </span>
+                        {h.verificationNote && (
+                          <p className="text-[10px] text-white/50 max-w-[180px]">
+                            {h.verificationNote}
+                          </p>
+                        )}
                       </td>
-                      <td className="py-3.5 px-4 text-white/75">
-                        Cap: {h.maxEventCapacity ?? "Default"} •{" "}
-                        {h.earlyPayoutEligible ? "Early Payout ON" : "Post-Event Hold"}
+
+                      <td className="py-3.5 px-4 align-top space-y-0.5">
+                        {h.bankDetails ? (
+                          <>
+                            <div className="flex items-center gap-1 text-white/85">
+                              <Landmark className="h-3 w-3 text-[#9ee04a]" />
+                              <span>
+                                {h.bankDetails.bankName} (••••
+                                {h.bankDetails.accountNumberLast4})
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-white/60">
+                              {h.bankDetails.accountName}
+                            </div>
+                            {h.bankDetails.recipientCode && (
+                              <div className="text-[10px] text-white/40">
+                                {h.bankDetails.recipientCode}
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          <span className="text-white/45">No bank linked</span>
+                        )}
                       </td>
-                      <td className="py-3.5 px-4">
+
+                      <td className="py-3.5 px-4 align-top space-y-1">
+                        <div className="text-white/80">
+                          Tier Cap:{" "}
+                          <strong>{capValue !== null ? capValue : "Platform Default"}</strong>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          <span
+                            className={`rounded px-2 py-0.5 text-[10px] font-bold ${
+                              isInstant
+                                ? "bg-indigo-500/20 text-indigo-300"
+                                : "bg-emerald-500/15 text-emerald-300"
+                            }`}
+                          >
+                            {isInstant ? "INSTANT SPLIT" : "ESCROW HOLD"}
+                          </span>
+                          {isEarly && (
+                            <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                              EARLY PAYOUT
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-4 align-top">
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
                           <button
                             type="button"
                             disabled={busyKey === `verify-${h.id}`}
-                            onClick={() => handleVerification(h.id, true)}
+                            onClick={() => {
+                              setVerifyTarget({ host: h, decision: "APPROVE" });
+                              setVerifyNote("");
+                            }}
                             className="inline-flex items-center gap-1 rounded-lg bg-[#9ee04a] px-2.5 py-1.5 text-[11px] font-extrabold uppercase text-black"
                           >
                             <BadgeCheck className="h-3.5 w-3.5" />
@@ -205,7 +394,10 @@ export default function AdminHostsPage() {
                           <button
                             type="button"
                             disabled={busyKey === `verify-${h.id}`}
-                            onClick={() => handleVerification(h.id, false)}
+                            onClick={() => {
+                              setVerifyTarget({ host: h, decision: "REJECT" });
+                              setVerifyNote("");
+                            }}
                             className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-bold uppercase text-white/75"
                           >
                             <XCircle className="h-3.5 w-3.5" />
@@ -216,8 +408,11 @@ export default function AdminHostsPage() {
                             type="button"
                             onClick={() => {
                               setLimitsHost(h);
-                              setCapInput(String(h.maxEventCapacity || 500));
-                              setEarlyPayout(Boolean(h.earlyPayoutEligible));
+                              setUseDefaultCap(capValue === null);
+                              setCapInput(String(capValue ?? 500));
+                              setEarlyPayout(isEarly);
+                              setInstantSettlement(isInstant);
+                              setLimitsNote("");
                             }}
                             className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 hover:border-[#9ee04a] px-2.5 py-1.5 text-[11px] font-bold uppercase text-white"
                           >
@@ -244,27 +439,97 @@ export default function AdminHostsPage() {
         )}
       </div>
 
-      {/* Host Limits Modal */}
+      {/* Host Verification Decision Modal */}
+      {verifyTarget && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleConfirmVerification}
+            className="w-full max-w-md rounded-2xl border border-white/20 bg-[#111111] p-6 space-y-4"
+          >
+            <h3 className="text-lg font-extrabold">
+              {verifyTarget.decision === "APPROVE"
+                ? "Approve Host Verification"
+                : "Reject Host Verification"}
+            </h3>
+            <p className="text-xs font-mono text-white/70">
+              Host: {verifyTarget.host.displayName || verifyTarget.host.id}
+              {verifyTarget.host.legalName
+                ? ` • Legal name: ${verifyTarget.host.legalName}`
+                : ""}
+            </p>
+            <div>
+              <label className="block text-xs font-mono text-white/75 mb-1">
+                Review Note (optional)
+              </label>
+              <textarea
+                rows={3}
+                value={verifyNote}
+                onChange={(e) => setVerifyNote(e.target.value)}
+                placeholder="Identity & bank account name match confirmed..."
+                className="w-full rounded-xl border border-white/15 bg-[#181818] p-3 text-sm text-white"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setVerifyTarget(null)}
+                className="rounded-xl border border-white/15 px-4 py-2 text-xs font-mono uppercase text-white/70"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busyKey === `verify-${verifyTarget.host.id}`}
+                className={`rounded-xl px-4 py-2 text-xs font-mono font-extrabold uppercase ${
+                  verifyTarget.decision === "APPROVE"
+                    ? "bg-[#9ee04a] text-black"
+                    : "bg-rose-500 text-white"
+                }`}
+              >
+                {verifyTarget.decision === "APPROVE" ? "Confirm Verify" : "Confirm Reject"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Host Limits & Settlement Mode Modal */}
       {limitsHost && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <form
             onSubmit={handleSaveLimits}
             className="w-full max-w-md rounded-2xl border border-white/20 bg-[#111111] p-6 space-y-4"
           >
-            <h3 className="text-lg font-extrabold">Configure Host Limits</h3>
-            <div>
-              <label className="block text-xs font-mono text-white/75 mb-1">
-                Max Event Ticket Capacity *
-              </label>
+            <h3 className="text-lg font-extrabold">
+              Configure Host Limits & Settlement
+            </h3>
+
+            <label className="flex items-center gap-2.5 text-xs font-mono text-white/80">
               <input
-                type="number"
-                min={1}
-                required
-                value={capInput}
-                onChange={(e) => setCapInput(e.target.value)}
-                className="w-full rounded-xl border border-white/15 bg-[#181818] p-3 text-sm text-white"
+                type="checkbox"
+                checked={useDefaultCap}
+                onChange={(e) => setUseDefaultCap(e.target.checked)}
+                className="accent-[#9ee04a]"
               />
-            </div>
+              <span>Use platform default per-ticket-type capacity cap</span>
+            </label>
+
+            {!useDefaultCap && (
+              <div>
+                <label className="block text-xs font-mono text-white/75 mb-1">
+                  Custom Per-Ticket-Type Capacity Cap *
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  required
+                  value={capInput}
+                  onChange={(e) => setCapInput(e.target.value)}
+                  className="w-full rounded-xl border border-white/15 bg-[#181818] p-3 text-sm text-white"
+                />
+              </div>
+            )}
 
             <label className="flex items-center gap-2.5 text-xs font-mono text-white/80">
               <input
@@ -275,6 +540,37 @@ export default function AdminHostsPage() {
               />
               <span>Allow early payout before event completion</span>
             </label>
+
+            <label className="flex items-start gap-2.5 text-xs font-mono text-indigo-300">
+              <input
+                type="checkbox"
+                checked={instantSettlement}
+                onChange={(e) => setInstantSettlement(e.target.checked)}
+                className="accent-indigo-400 mt-0.5"
+              />
+              <span className="flex flex-col">
+                <span className="inline-flex items-center gap-1 font-bold">
+                  <Zap className="h-3.5 w-3.5" />
+                  Enable Instant Split Settlement
+                </span>
+                <span className="text-[11px] text-white/55 mt-0.5">
+                  Splits sales at checkout straight to host&apos;s bank (requires verified host with linked bank account).
+                </span>
+              </span>
+            </label>
+
+            <div>
+              <label className="block text-xs font-mono text-white/75 mb-1">
+                Audit Note (optional)
+              </label>
+              <input
+                type="text"
+                value={limitsNote}
+                onChange={(e) => setLimitsNote(e.target.value)}
+                placeholder="Reason for limit or settlement override..."
+                className="w-full rounded-xl border border-white/15 bg-[#181818] p-2.5 text-xs text-white"
+              />
+            </div>
 
             <div className="flex justify-end gap-2">
               <button

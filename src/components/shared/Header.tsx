@@ -83,18 +83,20 @@ export function Header() {
     if (loggingOut) return;
     setLoggingOut(true);
     try {
+     
       const { refreshToken } = getStoredTokens();
-      if (refreshToken) {
-        await apiRequest("/api/v1/auth/logout", {
-          method: "POST",
-          body: { refreshToken },
-        }).catch(() => {});
-      }
-    } finally {
-      setStoredTokens(null, null);
-      window.location.href = "/login?mode=signin";
+    if (refreshToken) {
+      await apiRequest("/api/v1/auth/logout", {
+        method: "POST",
+        body: { refreshToken },
+      }).catch(() => {});
     }
-  };
+  } finally {
+    setStoredTokens(null, null);
+    router.replace("/login?mode=signin");
+    router.refresh();
+  }
+};
 
   const displayName =
     user?.fullName?.trim() || user?.email?.split("@")[0] || user?.phone || "Account";

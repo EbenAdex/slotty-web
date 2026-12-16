@@ -131,6 +131,27 @@ export function exportAdminUserData(userId: string) {
   );
 }
 
+export function getAdminPrivacyConsents(params?: {
+  page?: number;
+  limit?: number;
+  order?: "asc" | "desc";
+  userId?: string;
+  email?: string;
+  type?: "ANALYTICS" | "MARKETING" | "TERMS_OF_SERVICE" | "PRIVACY_POLICY";
+  granted?: "true" | "false";
+}) {
+  const qs = new URLSearchParams();
+  if (params?.page) qs.set("page", String(params.page));
+  if (params?.limit) qs.set("limit", String(params.limit));
+  if (params?.order) qs.set("order", params.order);
+  if (params?.userId) qs.set("userId", params.userId);
+  if (params?.email) qs.set("email", params.email);
+  if (params?.type) qs.set("type", params.type);
+  if (params?.granted) qs.set("granted", params.granted);
+  const query = qs.toString();
+  return apiRequest<unknown>(`/api/v1/admin/privacy/consents${query ? `?${query}` : ""}`);
+}
+
 // ─── NDPC Data Breaches ───────────────────────────────────────────────────────
 
 export function getAdminBreaches(params?: {
@@ -262,6 +283,13 @@ export function suspendAdminHost(
   return apiRequest(`/api/v1/admin/hosts/${encodeURIComponent(hostId)}/suspend`, {
     method: "POST",
     body: payload,
+  });
+}
+
+export function unsuspendAdminHost(hostId: string, note: string) {
+  return apiRequest(`/api/v1/admin/hosts/${encodeURIComponent(hostId)}/unsuspend`, {
+    method: "POST",
+    body: { note },
   });
 }
 

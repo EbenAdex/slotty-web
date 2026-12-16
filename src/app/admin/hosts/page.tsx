@@ -10,6 +10,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Landmark,
+  RotateCcw,
   Zap,
   Search,
   RefreshCw,
@@ -18,6 +19,7 @@ import { ApiError } from "@/lib/api-client";
 import {
   getAdminHosts,
   suspendAdminHost,
+  unsuspendAdminHost,
   updateAdminHostLimits,
   verifyAdminHost,
 } from "@/lib/slotty-admin-api";
@@ -98,6 +100,10 @@ export default function AdminHostsPage() {
   const [suspendHost, setSuspendHost] = useState<AdminHostItem | null>(null);
   const [suspendReason, setSuspendReason] = useState("");
   const [refundBuyers, setRefundBuyers] = useState(true);
+
+  // Unsuspend host modal
+  const [unsuspendHost, setUnsuspendHost] = useState<AdminHostItem | null>(null);
+  const [unsuspendNote, setUnsuspendNote] = useState("");
 
   const loadHosts = useCallback(async () => {
     setLoading(true);
@@ -188,6 +194,25 @@ export default function AdminHostsPage() {
       await loadHosts();
     } catch (err) {
       setBannerErr(getErrMessage(err, "Host suspension failed."));
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleUnsuspendHost = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!unsuspendHost || unsuspendNote.trim().length < 5) return;
+    setBannerErr(null);
+    setBannerMsg(null);
+    setBusyKey(`unsuspend-${unsuspendHost.id}`);
+    try {
+      await unsuspendAdminHost(unsuspendHost.id, unsuspendNote.trim());
+      setBannerMsg("Host suspension lifted and account restored.");
+      setUnsuspendHost(null);
+      setUnsuspendNote("");
+      await loadHosts();
+    } catch (err) {
+      setBannerErr(getErrMessage(err, "Failed to lift host suspension."));
     } finally {
       setBusyKey(null);
     }
@@ -286,6 +311,7 @@ export default function AdminHostsPage() {
                     h.status ||
                     "UNVERIFIED"
                   ).toUpperCase();
+                  const isSuspended = (h.status || "").toUpperCase() === "SUSPENDED";
                   const capValue =
                     h.maxCapacityPerTicketType ?? h.maxEventCapacity ?? null;
                   const isEarly = Boolean(
@@ -313,14 +339,16 @@ export default function AdminHostsPage() {
                       <td className="py-3.5 px-4 align-top space-y-1">
                         <span
                           className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${
-                            vStatus === "VERIFIED"
+                            isSuspended
+                              ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
+                              : vStatus === "VERIFIED"
                               ? "border-[#9ee04a]/40 bg-[#9ee04a]/15 text-[#9ee04a]"
                               : vStatus === "REJECTED"
                               ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
                               : "border-white/15 bg-white/5 text-amber-300"
                           }`}
                         >
-                          {vStatus}
+                          {isSuspended ? "SUSPENDED" : vStatus}
                         </span>
                         {h.verificationNote && (
                           <p className="text-[10px] text-white/50 max-w-[180px]">
@@ -420,14 +448,28 @@ export default function AdminHostsPage() {
                             <span>Limits</span>
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={() => setSuspendHost(h)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-bold uppercase text-rose-300"
-                          >
-                            <Ban className="h-3.5 w-3.5" />
-                            <span>Suspend</span>
-                          </button>
+                          {isSuspended ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setUnsuspendHost(h);
+                                setUnsuspendNote("");
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-bold uppercase text-emerald-300"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              <span>Unsuspend</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setSuspendHost(h)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-bold uppercase text-rose-300"
+                            >
+                              <Ban className="h-3.5 w-3.5" />
+                              <span>Suspend</span>
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -634,6 +676,63 @@ export default function AdminHostsPage() {
                 className="rounded-xl bg-rose-500 px-4 py-2 text-xs font-mono font-extrabold uppercase text-white"
               >
                 Suspend Host
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Lift Host Suspension Modal */}
+      {unsuspendHost && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleUnsuspendHost}
+            className="w-full max-w-md rounded-2xl border border-white/20 bg-[#111111] p-6 space-y-4"
+          >
+            <h3 className="text-lg font-extrabold">Lift Host Suspension</h3>
+            <p className="text-xs font-mono text-white/70">
+              Restore{" "}
+              <span className="text-white font-bold">
+                {unsuspendHost.organisationName ||
+                  unsuspendHost.organizationName ||
+                  unsuspendHost.displayName ||
+                  unsuspendHost.email ||
+                  unsuspendHost.id}
+              </span>
+              . Audit note must be at least 5 characters.
+            </p>
+            <div>
+              <label className="block text-xs font-mono font-bold mb-1">
+                Audit Note *
+              </label>
+              <textarea
+                rows={3}
+                required
+                minLength={5}
+                maxLength={1000}
+                value={unsuspendNote}
+                onChange={(e) => setUnsuspendNote(e.target.value)}
+                placeholder="Investigation closed; identity confirmed"
+                className="w-full rounded-xl border border-white/15 bg-[#181818] p-3 text-sm text-white focus:border-[#9ee04a] focus:outline-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setUnsuspendHost(null)}
+                className="rounded-xl border border-white/15 px-4 py-2 text-xs font-mono uppercase text-white/70"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={
+                  busyKey === `unsuspend-${unsuspendHost.id}` ||
+                  unsuspendNote.trim().length < 5
+                }
+                className="rounded-xl bg-[#9ee04a] disabled:opacity-50 px-4 py-2 text-xs font-mono font-extrabold uppercase text-black"
+              >
+                Confirm Unsuspend
               </button>
             </div>
           </form>

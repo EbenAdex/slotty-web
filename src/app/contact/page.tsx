@@ -1,44 +1,75 @@
 "use client";
 
 import { useState } from "react";
-import { Mail, MapPin, Send, Loader2, CheckCircle2 } from "lucide-react";
-import { apiRequest } from "@/lib/api-client";
+import { Mail, MapPin, Send, Loader2, CheckCircle2, AlertCircle } from "lucide-react";
+import { apiRequest, ApiError } from "@/lib/api-client";
 import { useAuth } from "@/components/shared/AuthProvider";
+
+type SupportMessageType = "CONTACT" | "COMPLAINT";
+type SupportCategory =
+  | "PAYMENT"
+  | "TICKETS"
+  | "REFUND"
+  | "EVENT"
+  | "HOST"
+  | "ACCOUNT"
+  | "PRIVACY"
+  | "PARTNERSHIP"
+  | "OTHER";
+
+const CATEGORY_OPTIONS: { value: SupportCategory; label: string }[] = [
+  { value: "TICKETS", label: "Tickets & Check-in" },
+  { value: "PAYMENT", label: "Payment & Paystack Verification" },
+  { value: "REFUND", label: "Refunds & Cancellations" },
+  { value: "EVENT", label: "Event Listing Issue" },
+  { value: "HOST", label: "Host Onboarding & Payouts" },
+  { value: "ACCOUNT", label: "Account & Login" },
+  { value: "PRIVACY", label: "Privacy / NDPA Data Request" },
+  { value: "PARTNERSHIP", label: "Partnerships & Media" },
+  { value: "OTHER", label: "Other Enquiry" },
+];
 
 export default function ContactSupportPage() {
   const { user } = useAuth();
-  const [fullName, setFullName] = useState(user?.fullName || "");
+  const [type, setType] = useState<SupportMessageType>("CONTACT");
+  const [name, setName] = useState(user?.fullName || "");
   const [email, setEmail] = useState(user?.email || "");
-  const [category, setCategory] = useState("Ticket & Order Support");
+  const [category, setCategory] = useState<SupportCategory>("TICKETS");
+  const [subject, setSubject] = useState("");
   const [orderReference, setOrderReference] = useState("");
-  const [message, setMessage] = useState("");
+  const [details, setDetails] = useState("");
+  const [website, setWebsite] = useState(""); // Honeypot field — must remain empty
   const [submitting, setSubmitting] = useState(false);
   const [sent, setSent] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
+    setErrorMsg(null);
 
     try {
-      await apiRequest("/api/v1/support/contact", {
+      await apiRequest("/api/v1/support/messages", {
         method: "POST",
         skipAuth: true,
         body: {
-          fullName: fullName.trim(),
-          email: email.trim(),
+          type,
           category,
+          subject: subject.trim(),
+          details: details.trim(),
+          name: name.trim(),
+          email: email.trim(),
           ...(orderReference.trim() ? { orderReference: orderReference.trim() } : {}),
-          message: message.trim(),
+          website,
         },
       });
       setSent(true);
-    } catch {
-      const subject = encodeURIComponent(`[Slotty Support] ${category}`);
-      const body = encodeURIComponent(
-        `Name: ${fullName}\nEmail: ${email}\nOrder Ref: ${orderReference || "N/A"}\n\n${message}`
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiError
+          ? err.message
+          : "Could not send message right now. Please try again or email support@slotty.africa."
       );
-      window.location.href = `mailto:support@slotty.africa?subject=${subject}&body=${body}`;
-      setSent(true);
     } finally {
       setSubmitting(false);
     }
@@ -74,7 +105,9 @@ export default function ContactSupportPage() {
             {sent ? (
               <div className="py-8 text-center space-y-3">
                 <CheckCircle2 className="h-10 w-10 text-[#9ee04a] mx-auto" />
-                <h2 className="text-lg font-extrabold">Message Dispatched</h2>
+                <h2 className="text-lg font-extrabold">
+                  {type === "COMPLAINT" ? "Complaint Logged" : "Message Dispatched"}
+                </h2>
                 <p className="text-xs text-white/65 max-w-sm mx-auto">
                   Thank you for contacting Slotty Africa Limited. Our team responds via email at{" "}
                   <span className="text-[#9ee04a]">{email}</span>.
@@ -82,14 +115,50 @@ export default function ContactSupportPage() {
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4">
+                {errorMsg && (
+                  <div className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">
+                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                    <span>{errorMsg}</span>
+                  </div>
+                )}
+
+                {/* Hidden bot honeypot */}
+                <input
+                  type="text"
+                  name="website"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={website}
+                  onChange={(e) => setWebsite(e.target.value)}
+                  className="hidden"
+                  aria-hidden="true"
+                />
+
+                <div className="grid grid-cols-2 gap-2 rounded-xl border border-white/10 bg-[#161616] p-1">
+                  {(["CONTACT", "COMPLAINT"] as const).map((item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={() => setType(item)}
+                      className={`rounded-lg py-2 text-xs font-mono font-bold uppercase tracking-wider transition ${
+                        type === item
+                          ? "bg-[#9ee04a] text-black"
+                          : "text-white/60 hover:text-white"
+                      }`}
+                    >
+                      {item === "CONTACT" ? "General Enquiry" : "File a Complaint"}
+                    </button>
+                  ))}
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-mono font-bold mb-1.5">Your Name *</label>
                     <input
                       type="text"
                       required
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
                       className="w-full rounded-xl border border-white/15 bg-[#161616] px-3.5 py-2.5 text-sm text-white focus:border-[#9ee04a] focus:outline-none"
                     />
                   </div>
@@ -112,13 +181,14 @@ export default function ContactSupportPage() {
                     <label className="block text-xs font-mono font-bold mb-1.5">Topic *</label>
                     <select
                       value={category}
-                      onChange={(e) => setCategory(e.target.value)}
+                      onChange={(e) => setCategory(e.target.value as SupportCategory)}
                       className="w-full rounded-xl border border-white/15 bg-[#161616] px-3.5 py-2.5 text-sm text-white focus:border-[#9ee04a] focus:outline-none"
                     >
-                      <option>Ticket &amp; Order Support</option>
-                      <option>Host Onboarding &amp; Payouts</option>
-                      <option>Privacy / NDPA Data Request</option>
-                      <option>Report Fraud or Abuse</option>
+                      {CATEGORY_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div>
@@ -129,20 +199,32 @@ export default function ContactSupportPage() {
                       type="text"
                       value={orderReference}
                       onChange={(e) => setOrderReference(e.target.value)}
-                      placeholder="SLT-ORD-..."
+                      placeholder="SLT-7K3M9QX2AB"
                       className="w-full rounded-xl border border-white/15 bg-[#161616] px-3.5 py-2.5 text-sm font-mono text-white focus:border-[#9ee04a] focus:outline-none"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-mono font-bold mb-1.5">Message *</label>
+                  <label className="block text-xs font-mono font-bold mb-1.5">Subject *</label>
+                  <input
+                    type="text"
+                    required
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
+                    placeholder="Brief summary of your request"
+                    className="w-full rounded-xl border border-white/15 bg-[#161616] px-3.5 py-2.5 text-sm text-white focus:border-[#9ee04a] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-mono font-bold mb-1.5">Details *</label>
                   <textarea
                     rows={4}
                     required
-                    value={message}
-                    onChange={(e) => setMessage(e.target.value)}
-                    placeholder="How can we help?"
+                    value={details}
+                    onChange={(e) => setDetails(e.target.value)}
+                    placeholder="Include dates, event name, or Paystack reference if applicable..."
                     className="w-full rounded-xl border border-white/15 bg-[#161616] px-3.5 py-2.5 text-sm text-white focus:border-[#9ee04a] focus:outline-none"
                   />
                 </div>

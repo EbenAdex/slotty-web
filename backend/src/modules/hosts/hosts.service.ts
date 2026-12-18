@@ -6,6 +6,7 @@ import { ApprovalType, EventStatus, HostVerificationStatus, NotificationChannel,
 import { SocialsDto, socialsUpdate } from '../../common/socials';
 import { AppException, ErrorCode } from '../../common/exceptions/app.exception';
 import { decryptSecret, encryptSecret } from '../../common/utils/crypto.util';
+import { escapeRegex } from '../../common/utils/misc.util';
 import { AppConfig } from '../../config/configuration';
 import { TransactionRunner } from '../../database/transaction-runner.service';
 import { ApprovalDecisionContext, ApprovalHandler, ApprovalsService } from '../approvals/approvals.service';
@@ -91,6 +92,40 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
 
   findByUserIds(userIds: Types.ObjectId[]): Promise<HostProfileDocument[]> {
     return this.profileModel.find({ userId: { $in: userIds } }).exec();
+  }
+
+  /** Case-insensitive "contains" match on display or organisation name. Suspended hosts are never listed. */
+  private searchFilter(q?: string) {
+    const text = q?.trim();
+    const filter: Record<string, unknown> = { suspendedAt: null };
+    if (text) {
+      const re = { $regex: escapeRegex(text), $options: 'i' };
+      filter.$or = [{ displayName: re }, { organisationName: re }];
+    }
+    return filter;
+  }
+
+  /** Host user ids whose name matches (used by event search). */
+  async searchHostIds(q: string, limit: number): Promise<Types.ObjectId[]> {
+    if (!q.trim()) return [];
+    const rows = await this.profileModel.find(this.searchFilter(q), { userId: 1 }).limit(limit).lean().exec();
+    return rows.map((r) => r.userId);
+  }
+
+  /** Public host directory search: verified hosts first, then by name. */
+  async searchPublic(q: string | undefined, skip: number, limit: number): Promise<{ items: HostProfileDocument[]; total: number }> {
+    const filter = this.searchFilter(q);
+    const [items, total] = await Promise.all([
+      this.profileModel.find(filter).sort({ verificationStatus: -1, displayName: 1, _id: 1 }).skip(skip).limit(limit).exec(),
+      this.profileModel.countDocuments(filter),
+    ]);
+    return { items, total };
+  }
+
+  async getPublicProfile(hostUserId: string): Promise<HostProfileDocument> {
+    const profile = await this.profileModel.findOne({ userId: new Types.ObjectId(hostUserId), suspendedAt: null }).exec();
+    if (!profile) throw AppException.notFound('Host');
+    return profile;
   }
 
   async update(userId: string, dto: UpdateHostProfileDto): Promise<HostProfileDocument> {

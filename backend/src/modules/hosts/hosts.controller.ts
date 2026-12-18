@@ -1,22 +1,19 @@
-import { Body, Controller, Get, HttpStatus, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpStatus, Patch, Post } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { ApiEnvelope, ApiErrors } from '../../common/decorators/api-envelope.decorator';
-import { Authenticated, CurrentUser, Public, Roles } from '../../common/decorators/auth.decorators';
+import { Authenticated, CurrentUser, Roles } from '../../common/decorators/auth.decorators';
 import { ApiResult } from '../../common/dto/api-response';
 import { Role } from '../../common/enums';
 import type { AuthUser } from '../../common/interfaces/auth-user.interface';
-import { ParseObjectIdPipe } from '../../common/pipes/parse-object-id.pipe';
 import {
   BankChangeRequestResponseDto,
   BankDetailsDto,
   BankDto,
   HostProfileResponseDto,
   OnboardHostDto,
-  PublicHostProfileDto,
   SubmitVerificationDto,
   toHostProfileResponse,
-  toPublicHostProfile,
   UpdateHostProfileDto,
 } from './dto/host.dto';
 import { HostsService } from './hosts.service';
@@ -87,12 +84,5 @@ export class HostsController {
     return this.hosts.requestBankDetailsChange(user.id, dto.bankCode, dto.accountNumber);
   }
 
-  @Public()
-  @Get(':hostId/profile')
-  @ApiOperation({ summary: 'Public host profile (with verified badge)' })
-  @ApiEnvelope(PublicHostProfileDto)
-  @ApiErrors(HttpStatus.NOT_FOUND)
-  async publicProfile(@Param('hostId', ParseObjectIdPipe) hostId: string): Promise<PublicHostProfileDto> {
-    return toPublicHostProfile(await this.hosts.getByUserId(hostId));
-  }
+  // Public profile (GET :hostId/profile) and host search (GET /hosts) are in events/public-hosts.controller.ts.
 }

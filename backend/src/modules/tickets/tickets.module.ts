@@ -16,6 +16,9 @@ class MyTicketsQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional({ description: 'Only tickets for events that have not ended' })
   @IsOptional() @Transform(({ value }: { value: unknown }) => value === true || value === 'true') @IsBoolean()
   upcoming?: boolean;
+  @ApiPropertyOptional({ description: 'Only tickets for events that have ended or were cancelled. Without either filter, all tickets are returned (they are never deleted).' })
+  @IsOptional() @Transform(({ value }: { value: unknown }) => value === true || value === 'true') @IsBoolean()
+  past?: boolean;
 }
 
 const TICKET_ID_RE = /^TKT-[2-9A-HJ-NP-Z]{12}$/;
@@ -34,7 +37,7 @@ export class TicketsController {
   @ApiOperation({ summary: 'My tickets' })
   @ApiEnvelope(TicketDto, { paginated: true })
   async list(@CurrentUser() user: AuthUser, @Query() query: MyTicketsQueryDto): Promise<ApiResult<TicketDto[]>> {
-    const { items, meta } = await this.tickets.listMine(user.id, query.page, query.limit, !!query.upcoming);
+    const { items, meta } = await this.tickets.listMine(user.id, query.page, query.limit, query.upcoming ? 'upcoming' : query.past ? 'past' : 'all');
     return ApiResult.paginated(items, meta);
   }
 

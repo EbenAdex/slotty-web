@@ -4,7 +4,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model, Types } from 'mongoose';
 import PDFDocument from 'pdfkit';
 import * as QRCode from 'qrcode';
-import { TicketStatus } from '../../common/enums';
+import { EventStatus, TicketStatus } from '../../common/enums';
 import { buildPaginationMeta } from '../../common/dto/pagination.dto';
 import { PaginationMeta } from '../../common/dto/api-response';
 import { AppException } from '../../common/exceptions/app.exception';
@@ -12,10 +12,11 @@ import { randomReadableCode, randomToken } from '../../common/utils/crypto.util'
 import { formatNaira } from '../../common/utils/money.util';
 import { AppConfig } from '../../config/configuration';
 import { Event, EventDocument } from '../events/schemas/event.schema';
+import { HostProfile } from '../hosts/schemas/host-profile.schema';
 import { NotificationsService } from '../notifications/notifications.service';
 import { formatLagosDate, NotificationTemplate } from '../notifications/templates';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
-import { TicketDetailDto, TicketDto, TicketHistoryEntryDto } from './dto/ticket.dto';
+import { TicketDetailDto, TicketDisplayStatus, TicketDto, TicketHistoryEntryDto } from './dto/ticket.dto';
 import { QrTokenService } from './qr-token.service';
 import { CheckInLog, Ticket, TicketDocument } from './schemas/ticket.schema';
 
@@ -29,6 +30,7 @@ export class TicketsService implements OnModuleInit {
     @InjectModel(Event.name) private readonly eventModel: Model<Event>,
     @InjectModel(CheckInLog.name) private readonly checkInLogModel: Model<CheckInLog>,
     @InjectModel(Order.name) private readonly orderModel: Model<Order>,
+    @InjectModel(HostProfile.name) private readonly profileModel: Model<HostProfile>,
     private readonly qr: QrTokenService,
     private readonly config: ConfigService<AppConfig, true>,
     private readonly notifications: NotificationsService,
@@ -89,11 +91,20 @@ export class TicketsService implements OnModuleInit {
     return this.ticketModel.create(docs, { session, ordered: true });
   }
 
-  async listMine(userId: string, page: number, limit: number, upcomingOnly: boolean): Promise<{ items: TicketDto[]; meta: PaginationMeta }> {
-    const filter: Record<string, unknown> = { ownerUserId: new Types.ObjectId(userId) };
-    if (upcomingOnly) {
-      const upcoming = await this.eventModel.find({ endAt: { $gte: new Date() } }, { _id: 1 }).lean().exec();
-      filter.eventId = { $in: upcoming.map((e) => e._id) };
+  /** A buyer's tickets. Tickets are never deleted, so past events stay in the history. */
+  async listMine(userId: string, page: number, limit: number, when: 'upcoming' | 'past' | 'all' = 'all'): Promise<{ items: TicketDto[]; meta: PaginationMeta }> {
+    const owner = new Types.ObjectId(userId);
+    const filter: Record<string, unknown> = { ownerUserId: owner };
+    if (when !== 'all') {
+      // Only this user's events, so the lookup stays small however many events exist.
+      const eventIds = await this.ticketModel.distinct('eventId', { ownerUserId: owner });
+      const now = new Date();
+      const match =
+        when === 'upcoming'
+          ? { _id: { $in: eventIds }, endAt: { $gte: now }, status: { $ne: EventStatus.Cancelled } }
+          : { _id: { $in: eventIds }, $or: [{ endAt: { $lt: now } }, { status: EventStatus.Cancelled }] };
+      const events = await this.eventModel.find(match, { _id: 1 }).lean().exec();
+      filter.eventId = { $in: events.map((e) => e._id) };
     }
     const [tickets, total] = await Promise.all([
       this.ticketModel.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).exec(),
@@ -193,13 +204,45 @@ export class TicketsService implements OnModuleInit {
     if (tickets.length === 0) return [];
     const events = await this.eventModel.find({ _id: { $in: [...new Set(tickets.map((t) => String(t.eventId)))] } }).exec();
     const orders = await this.orderModel.find({ _id: { $in: tickets.map((t) => t.orderId) } }, { reference: 1 }).lean().exec();
+    const profiles = await this.profileModel
+      .find({ userId: { $in: [...new Set(events.map((e) => String(e.hostId)))].map((id) => new Types.ObjectId(id)) } }, { userId: 1, displayName: 1, organisationName: 1 })
+      .lean()
+      .exec();
     const eventById = new Map(events.map((e) => [e.id as string, e]));
     const refById = new Map(orders.map((o) => [String(o._id), o.reference]));
-    return tickets.map((t) => this.toDto(t, eventById.get(String(t.eventId)), refById.get(String(t.orderId)) ?? ''));
+    const hostByUser = new Map(profiles.map((p) => [String(p.userId), { hostId: String(p.userId), displayName: p.displayName, organisationName: p.organisationName }]));
+    const now = new Date();
+    return tickets.map((t) => {
+      const event = eventById.get(String(t.eventId));
+      return this.toDto(t, event, refById.get(String(t.orderId)) ?? '', event ? (hostByUser.get(String(event.hostId)) ?? null) : null, now);
+    });
   }
 
-  private toDto(t: TicketDocument, event: EventDocument | undefined, orderReference: string): TicketDto {
+  private toDto(
+    t: TicketDocument,
+    event: EventDocument | undefined,
+    orderReference: string,
+    host: TicketDto['host'] = null,
+    now = new Date(),
+  ): TicketDto {
+    const live = event && (event.status === EventStatus.Published || event.status === EventStatus.SoldOut);
+    const eventStatus = event ? (live && event.endAt <= now ? EventStatus.Ended : event.status) : EventStatus.Ended;
+    const over = !event || eventStatus === EventStatus.Ended || event.endAt <= now;
+    let displayStatus: TicketDisplayStatus;
+    if (t.status === TicketStatus.Used) displayStatus = 'CHECKED_IN';
+    else if (t.status === TicketStatus.Refunded) displayStatus = 'REFUNDED';
+    else if (t.status === TicketStatus.Cancelled) displayStatus = event?.status === EventStatus.Cancelled ? 'EVENT_CANCELLED' : 'CANCELLED';
+    else if (event?.status === EventStatus.Cancelled) displayStatus = 'EVENT_CANCELLED';
+    else displayStatus = over ? 'EXPIRED' : 'UPCOMING';
     return {
+      displayStatus,
+      attended: t.status === TicketStatus.Used,
+      eventSlug: event?.slug ?? '',
+      eventTitle: event?.title ?? '',
+      startAt: event?.startAt as Date,
+      endAt: event?.endAt as Date,
+      eventStatus,
+      host,
       id: t.publicId,
       orderReference,
       ticketTypeName: t.ticketTypeName,

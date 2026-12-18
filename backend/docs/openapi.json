@@ -4836,65 +4836,6 @@
         ]
       }
     },
-    "/api/v1/hosts/{hostId}/profile": {
-      "get": {
-        "operationId": "Hosts_publicProfile",
-        "parameters": [
-          {
-            "name": "hostId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "success",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "success": {
-                      "type": "boolean",
-                      "example": true
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "OK"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/PublicHostProfileDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "summary": "Public host profile (with verified badge)",
-        "tags": [
-          "Hosts"
-        ]
-      }
-    },
     "/api/v1/categories": {
       "get": {
         "operationId": "Categories_list",
@@ -6085,6 +6026,45 @@
                 "date",
                 "newest",
                 "relevance"
+              ]
+            }
+          },
+          {
+            "name": "when",
+            "required": false,
+            "in": "query",
+            "description": "upcoming (default): not ended and on sale. past: ended or cancelled, newest first. all: everything public, newest first. If omitted, includePast=true, a status filter, or a `to` date in the past switch to all.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "upcoming",
+                "past",
+                "all"
+              ]
+            }
+          },
+          {
+            "name": "includePast",
+            "required": false,
+            "in": "query",
+            "description": "Shortcut for when=all",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "Only events with this status. ENDED includes events past their end time not yet marked ENDED. COMPLETED = ENDED.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PUBLISHED",
+                "SOLD_OUT",
+                "ENDED",
+                "COMPLETED",
+                "CANCELLED"
               ]
             }
           }
@@ -7501,6 +7481,164 @@
         ]
       }
     },
+    "/api/v1/hosts": {
+      "get": {
+        "description": "Public. Matches display or organisation name. Verified hosts first. Suspended hosts are not listed.",
+        "operationId": "PublicHosts_search",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "order",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "desc",
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Matches display name or organisation name (case-insensitive, partial)",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/HostSearchItemDto"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PaginationMetaDto"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Search hosts",
+        "tags": [
+          "Hosts"
+        ]
+      }
+    },
+    "/api/v1/hosts/{hostId}/profile": {
+      "get": {
+        "operationId": "PublicHosts_profile",
+        "parameters": [
+          {
+            "name": "hostId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PublicHostProfileWithEventsDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Public host profile with upcoming and past events",
+        "tags": [
+          "Hosts"
+        ]
+      }
+    },
     "/api/v1/checkout": {
       "post": {
         "description": "Reserves tickets for the checkout hold time (admin setting, default 10 minutes; see order.expiresAt) and returns Paystack payment instructions. Free orders are confirmed immediately. Prices and fees are computed on the server. Send an Idempotency-Key header so retries never create duplicate orders. The buyer pays the ticket price plus Slotty's 3.5% service fee. The payment settles to Slotty; the host allocation (ticket price - Paystack's fee) is held in escrow for the event and paid out after it ends.",
@@ -8476,6 +8614,15 @@
             "required": false,
             "in": "query",
             "description": "Only tickets for events that have not ended",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "past",
+            "required": false,
+            "in": "query",
+            "description": "Only tickets for events that have ended or were cancelled. Without either filter, all tickets are returned (they are never deleted).",
             "schema": {
               "type": "boolean"
             }
@@ -17568,44 +17715,6 @@
           "accountNumber"
         ]
       },
-      "PublicHostProfileDto": {
-        "type": "object",
-        "properties": {
-          "hostId": {
-            "type": "string"
-          },
-          "displayName": {
-            "type": "string"
-          },
-          "organisationName": {
-            "type": "string"
-          },
-          "bio": {
-            "type": "string"
-          },
-          "avatarUrl": {
-            "type": "string"
-          },
-          "isVerified": {
-            "type": "boolean",
-            "description": "Verified host badge"
-          },
-          "socials": {
-            "$ref": "#/components/schemas/SocialsResponseDto"
-          },
-          "memberSince": {
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "hostId",
-          "displayName",
-          "isVerified",
-          "socials",
-          "memberSince"
-        ]
-      },
       "CategoryDto": {
         "type": "object",
         "properties": {
@@ -18143,6 +18252,44 @@
           "saleState"
         ]
       },
+      "PublicHostProfileDto": {
+        "type": "object",
+        "properties": {
+          "hostId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "organisationName": {
+            "type": "string"
+          },
+          "bio": {
+            "type": "string"
+          },
+          "avatarUrl": {
+            "type": "string"
+          },
+          "isVerified": {
+            "type": "boolean",
+            "description": "Verified host badge"
+          },
+          "socials": {
+            "$ref": "#/components/schemas/SocialsResponseDto"
+          },
+          "memberSince": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hostId",
+          "displayName",
+          "isVerified",
+          "socials",
+          "memberSince"
+        ]
+      },
       "SeoDto": {
         "type": "object",
         "properties": {
@@ -18234,6 +18381,14 @@
             "type": "string",
             "description": "Clean shareable link"
           },
+          "isPast": {
+            "type": "boolean",
+            "description": "The event has ended (or was cancelled)"
+          },
+          "salesOpen": {
+            "type": "boolean",
+            "description": "Tickets can be bought right now. Purchases are also blocked server-side when false."
+          },
           "description": {
             "type": "string"
           },
@@ -18294,6 +18449,8 @@
           "isFree",
           "status",
           "shareUrl",
+          "isPast",
+          "salesOpen",
           "description",
           "gallery",
           "venue",
@@ -18492,6 +18649,14 @@
             "type": "string",
             "description": "Clean shareable link"
           },
+          "isPast": {
+            "type": "boolean",
+            "description": "The event has ended (or was cancelled)"
+          },
+          "salesOpen": {
+            "type": "boolean",
+            "description": "Tickets can be bought right now. Purchases are also blocked server-side when false."
+          },
           "description": {
             "type": "string"
           },
@@ -18579,6 +18744,8 @@
           "isFree",
           "status",
           "shareUrl",
+          "isPast",
+          "salesOpen",
           "description",
           "gallery",
           "venue",
@@ -18987,6 +19154,94 @@
         },
         "required": [
           "isFeatured"
+        ]
+      },
+      "HostSearchItemDto": {
+        "type": "object",
+        "properties": {
+          "hostId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "organisationName": {
+            "type": "string"
+          },
+          "isVerified": {
+            "type": "boolean"
+          },
+          "avatarUrl": {
+            "type": "string"
+          },
+          "eventsHostedCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "hostId",
+          "displayName",
+          "isVerified",
+          "eventsHostedCount"
+        ]
+      },
+      "PublicHostProfileWithEventsDto": {
+        "type": "object",
+        "properties": {
+          "hostId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "organisationName": {
+            "type": "string"
+          },
+          "bio": {
+            "type": "string"
+          },
+          "avatarUrl": {
+            "type": "string"
+          },
+          "isVerified": {
+            "type": "boolean",
+            "description": "Verified host badge"
+          },
+          "socials": {
+            "$ref": "#/components/schemas/SocialsResponseDto"
+          },
+          "memberSince": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "eventsHostedCount": {
+            "type": "number",
+            "description": "Public events (published, sold out or ended; not cancelled) this host has run or is running"
+          },
+          "upcomingEvents": {
+            "description": "Not yet ended and on sale, soonest first (max 20)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSummaryDto"
+            }
+          },
+          "pastEvents": {
+            "description": "Ended or cancelled, most recent first (max 20). Use GET /events?hostId=&when=past for more.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSummaryDto"
+            }
+          }
+        },
+        "required": [
+          "hostId",
+          "displayName",
+          "isVerified",
+          "socials",
+          "memberSince",
+          "eventsHostedCount",
+          "upcomingEvents",
+          "pastEvents"
         ]
       },
       "OrderItemResponseDto": {
@@ -19598,6 +19853,24 @@
           "isVirtual"
         ]
       },
+      "TicketHostDto": {
+        "type": "object",
+        "properties": {
+          "hostId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "organisationName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "hostId",
+          "displayName"
+        ]
+      },
       "TicketDto": {
         "type": "object",
         "properties": {
@@ -19637,6 +19910,58 @@
           },
           "event": {
             "$ref": "#/components/schemas/TicketEventInfoDto"
+          },
+          "displayStatus": {
+            "type": "string",
+            "enum": [
+              "UPCOMING",
+              "CHECKED_IN",
+              "EXPIRED",
+              "EVENT_CANCELLED",
+              "REFUNDED",
+              "CANCELLED"
+            ],
+            "description": "UPCOMING, CHECKED_IN (attended), EXPIRED (event over, never scanned), EVENT_CANCELLED, REFUNDED, CANCELLED"
+          },
+          "attended": {
+            "type": "boolean",
+            "description": "Scanned in at the gate"
+          },
+          "eventSlug": {
+            "type": "string"
+          },
+          "eventTitle": {
+            "type": "string"
+          },
+          "startAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "endAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "eventStatus": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "PENDING_REVIEW",
+              "PUBLISHED",
+              "SOLD_OUT",
+              "ENDED",
+              "CANCELLED",
+              "SUSPENDED"
+            ],
+            "description": "ENDED once the end time has passed"
+          },
+          "host": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketHostDto"
+              }
+            ]
           }
         },
         "required": [
@@ -19647,7 +19972,14 @@
           "unitPriceMinor",
           "status",
           "issuedAt",
-          "event"
+          "event",
+          "displayStatus",
+          "attended",
+          "eventSlug",
+          "eventTitle",
+          "startAt",
+          "endAt",
+          "eventStatus"
         ]
       },
       "TicketDetailDto": {
@@ -19690,6 +20022,58 @@
           "event": {
             "$ref": "#/components/schemas/TicketEventInfoDto"
           },
+          "displayStatus": {
+            "type": "string",
+            "enum": [
+              "UPCOMING",
+              "CHECKED_IN",
+              "EXPIRED",
+              "EVENT_CANCELLED",
+              "REFUNDED",
+              "CANCELLED"
+            ],
+            "description": "UPCOMING, CHECKED_IN (attended), EXPIRED (event over, never scanned), EVENT_CANCELLED, REFUNDED, CANCELLED"
+          },
+          "attended": {
+            "type": "boolean",
+            "description": "Scanned in at the gate"
+          },
+          "eventSlug": {
+            "type": "string"
+          },
+          "eventTitle": {
+            "type": "string"
+          },
+          "startAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "endAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "eventStatus": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "PENDING_REVIEW",
+              "PUBLISHED",
+              "SOLD_OUT",
+              "ENDED",
+              "CANCELLED",
+              "SUSPENDED"
+            ],
+            "description": "ENDED once the end time has passed"
+          },
+          "host": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketHostDto"
+              }
+            ]
+          },
           "qrPayload": {
             "type": "string",
             "description": "Signed QR payload. Show only to the ticket holder."
@@ -19708,6 +20092,13 @@
           "status",
           "issuedAt",
           "event",
+          "displayStatus",
+          "attended",
+          "eventSlug",
+          "eventTitle",
+          "startAt",
+          "endAt",
+          "eventStatus",
           "qrPayload",
           "qrImageDataUrl"
         ]

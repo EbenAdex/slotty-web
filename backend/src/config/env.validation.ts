@@ -117,7 +117,15 @@ export class EnvironmentVariables {
   TERMII_API_KEY?: string;
 
   @IsString()
-  TERMII_SENDER_ID = 'Slotty';
+  TERMII_SENDER_ID = '';
+
+  /**
+   * Termii route when a sender ID is set: generic (cheaper; does not reach
+   * numbers on DND) or dnd (reaches every number; needs DND activation on the
+   * sender ID). Without a sender ID, Termii's Number API is used instead.
+   */
+  @IsOptional() @IsIn(['generic', 'dnd'])
+  TERMII_CHANNEL: 'generic' | 'dnd' = 'generic';
 
   @Transform(toBoolean) @IsBoolean()
   WHATSAPP_ENABLED = false;

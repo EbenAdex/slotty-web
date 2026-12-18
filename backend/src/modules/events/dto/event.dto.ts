@@ -134,6 +134,20 @@ export enum EventSort {
   Relevance = 'relevance',
 }
 
+/** Which part of the catalogue to return. */
+export enum EventWhen {
+  /** Not yet ended and on sale (default). */
+  Upcoming = 'upcoming',
+  /** Ended or cancelled. Newest first. */
+  Past = 'past',
+  /** Upcoming, ended and cancelled. Newest first. */
+  All = 'all',
+}
+
+/** Public statuses that can be filtered on. COMPLETED is an alias of ENDED. Drafts, reviews and suspended events are never public. */
+export const PUBLIC_STATUS_FILTERS = ['PUBLISHED', 'SOLD_OUT', 'ENDED', 'COMPLETED', 'CANCELLED'] as const;
+export type PublicStatusFilter = (typeof PUBLIC_STATUS_FILTERS)[number];
+
 export class PublicEventQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional({ description: 'Search text' }) @IsOptional() @IsString() @MaxLength(100) q?: string;
   @ApiPropertyOptional({ example: 'lagos' }) @IsOptional() @IsString() @MaxLength(80) city?: string;
@@ -146,6 +160,19 @@ export class PublicEventQueryDto extends PaginationQueryDto {
   featured?: boolean;
   @ApiPropertyOptional({ description: 'Filter by host user id' }) @IsOptional() @IsMongoId() hostId?: string;
   @ApiPropertyOptional({ enum: EventSort, default: EventSort.Date }) @IsOptional() @IsEnum(EventSort) sort?: EventSort;
+  @ApiPropertyOptional({
+    enum: EventWhen,
+    description:
+      'upcoming (default): not ended and on sale. past: ended or cancelled, newest first. all: everything public, newest first. If omitted, includePast=true, a status filter, or a `to` date in the past switch to all.',
+  })
+  @IsOptional() @IsEnum(EventWhen)
+  when?: EventWhen;
+  @ApiPropertyOptional({ description: 'Shortcut for when=all' })
+  @IsOptional() @Transform(({ value }: { value: unknown }) => value === true || value === 'true') @IsBoolean()
+  includePast?: boolean;
+  @ApiPropertyOptional({ enum: PUBLIC_STATUS_FILTERS, description: 'Only events with this status. ENDED includes events past their end time not yet marked ENDED. COMPLETED = ENDED.' })
+  @IsOptional() @IsIn(PUBLIC_STATUS_FILTERS)
+  status?: PublicStatusFilter;
 }
 
 export class HostEventQueryDto extends PaginationQueryDto {
@@ -225,6 +252,8 @@ export class EventSummaryDto {
 }
 
 export class EventDetailDto extends EventSummaryDto {
+  @ApiProperty({ description: 'The event has ended (or was cancelled)' }) isPast!: boolean;
+  @ApiProperty({ description: 'Tickets can be bought right now. Purchases are also blocked server-side when false.' }) salesOpen!: boolean;
   @ApiProperty() description!: string;
   @ApiProperty({ type: [String] }) gallery!: string[];
   @ApiProperty({ type: VenueResponseDto }) venue!: VenueResponseDto;
@@ -256,4 +285,26 @@ export class HostEventDto extends OmitType(EventDetailDto, ['ticketTypes'] as co
 
 export class OnlineAccessDto {
   @ApiProperty() onlineUrl!: string;
+}
+
+// ---- Public host directory / profile ------------------------------------------------------
+
+export class PublicHostProfileWithEventsDto extends PublicHostProfileDto {
+  @ApiProperty({ description: 'Public events (published, sold out or ended; not cancelled) this host has run or is running' }) eventsHostedCount!: number;
+  @ApiProperty({ type: [EventSummaryDto], description: 'Not yet ended and on sale, soonest first (max 20)' }) upcomingEvents!: EventSummaryDto[];
+  @ApiProperty({ type: [EventSummaryDto], description: 'Ended or cancelled, most recent first (max 20). Use GET /events?hostId=&when=past for more.' })
+  pastEvents!: EventSummaryDto[];
+}
+
+export class HostSearchQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({ description: 'Matches display name or organisation name (case-insensitive, partial)' }) @IsOptional() @IsString() @MaxLength(80) q?: string;
+}
+
+export class HostSearchItemDto {
+  @ApiProperty() hostId!: string;
+  @ApiProperty() displayName!: string;
+  @ApiPropertyOptional() organisationName?: string;
+  @ApiProperty() isVerified!: boolean;
+  @ApiPropertyOptional() avatarUrl?: string;
+  @ApiProperty() eventsHostedCount!: number;
 }

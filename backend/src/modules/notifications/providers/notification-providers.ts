@@ -118,17 +118,19 @@ export class TermiiSmsProvider extends SmsProvider {
 
   async send(message: SmsMessage): Promise<SendResult> {
     const sms = this.config.get('sms', { infer: true });
-    const res = await fetch('https://api.ng.termii.com/api/sms/send', {
+    const to = message.to.replace(/^\+/, '');
+    // With an approved sender ID: the Messaging API. Without one: the Number
+    // API, which sends from a Termii-managed number and needs no sender ID.
+    const [url, payload] = sms.termiiSenderId
+      ? [
+          'https://api.ng.termii.com/api/sms/send',
+          { api_key: sms.termiiApiKey, to, from: sms.termiiSenderId, sms: message.body, type: 'plain', channel: sms.termiiChannel },
+        ]
+      : ['https://api.ng.termii.com/api/sms/number/send', { api_key: sms.termiiApiKey, to, sms: message.body }];
+    const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        api_key: sms.termiiApiKey,
-        to: message.to.replace(/^\+/, ''),
-        from: sms.termiiSenderId,
-        sms: message.body,
-        type: 'plain',
-        channel: 'generic',
-      }),
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
     });
     const body = (await res.json().catch(() => ({}))) as { message_id?: string; message?: string };

@@ -32,11 +32,13 @@ import {
   CreateEventDto,
   EventDetailDto,
   EventSort,
+  EventWhen,
   EventSummaryDto,
   HostEventDto,
   HostEventQueryDto,
   PriceFilter,
   PublicEventQueryDto,
+  PublicStatusFilter,
   RefundPolicyResponseDto,
   UpdateEventDto,
 } from './dto/event.dto';
@@ -265,58 +267,92 @@ export class EventsService {
   // ---- Public ------------------------------------------------------------------------
 
   async listPublic(query: PublicEventQueryDto): Promise<{ items: EventSummaryDto[]; meta: PaginationMeta }> {
-    const filter: FilterQuery<Event> = {
-      status: { $in: [EventStatus.Published, EventStatus.SoldOut] },
-      endAt: { $gte: new Date() },
-    };
-    if (query.city) filter.citySlug = slugify(query.city);
+    const now = new Date();
+    const when = query.when ?? (query.includePast || query.status || (query.to && query.to < now) ? EventWhen.All : EventWhen.Upcoming);
+    // Conditions are ANDed; drafts, events in review and suspended events are never public.
+    const and: FilterQuery<Event>[] = [publicWhenFilter(when, now)];
+    if (query.status) and.push(publicStatusFilter(query.status, now));
+    if (query.city) and.push({ citySlug: slugify(query.city) });
     if (query.category) {
       const category = await this.categoryModel.findOne({ slug: query.category.toLowerCase() }, { _id: 1 }).lean().exec();
       if (!category) return { items: [], meta: buildPaginationMeta(query.page, query.limit, 0) };
-      filter.categoryId = category._id;
+      and.push({ categoryId: category._id });
     }
     if (query.from || query.to) {
-      filter.startAt = { ...(query.from ? { $gte: query.from } : {}), ...(query.to ? { $lte: query.to } : {}) };
+      and.push({ startAt: { ...(query.from ? { $gte: query.from } : {}), ...(query.to ? { $lte: query.to } : {}) } });
     }
-    if (query.price === PriceFilter.Free) filter.maxPriceMinor = 0;
-    if (query.price === PriceFilter.Paid) filter.maxPriceMinor = { $gt: 0 };
-    if (query.featured) filter.isFeatured = true;
-    if (query.hostId) filter.hostId = new Types.ObjectId(query.hostId);
+    if (query.price === PriceFilter.Free) and.push({ maxPriceMinor: 0 });
+    if (query.price === PriceFilter.Paid) and.push({ maxPriceMinor: { $gt: 0 } });
+    if (query.featured) and.push({ isFeatured: true });
+    if (query.hostId) and.push({ hostId: new Types.ObjectId(query.hostId) });
 
-    let sort: Record<string, SortOrder | { $meta: 'textScore' }> = { startAt: 1 };
+    // Upcoming: soonest first. Past / all: most recent first.
+    let sort: Record<string, SortOrder | { $meta: 'textScore' }> = when === EventWhen.Upcoming ? { startAt: 1 } : { startAt: -1 };
     let projection: Record<string, unknown> | undefined;
     if (query.q) {
-      // Text index for words; fall back to a prefix regex on title for very short queries.
-      if (query.q.trim().length >= 3) {
-        filter.$text = { $search: query.q.trim() };
+      const q = query.q.trim();
+      // Events by hosts whose display or organisation name matches also count.
+      const hostIds = await this.hosts.searchHostIds(q, 100);
+      const byHost = hostIds.length ? [{ hostId: { $in: hostIds } }] : [];
+      if (q.length >= 3) {
+        // Text index for words in the title and description.
+        and.push(byHost.length ? { $or: [{ $text: { $search: q } }, ...byHost] } : { $text: { $search: q } });
         if (query.sort === EventSort.Relevance || !query.sort) {
           projection = { score: { $meta: 'textScore' } };
-          sort = { score: { $meta: 'textScore' }, startAt: 1 };
+          sort = { score: { $meta: 'textScore' }, ...sort };
         }
       } else {
-        filter.title = { $regex: `^${escapeRegex(query.q.trim())}`, $options: 'i' };
+        // Very short queries: title prefix.
+        and.push({ $or: [{ title: { $regex: `^${escapeRegex(q)}`, $options: 'i' } }, ...byHost] });
       }
     }
     if (query.sort === EventSort.Newest) sort = { publishedAt: -1 };
     if (query.featured) sort = { featuredRank: 1, startAt: 1 };
 
+    const filter: FilterQuery<Event> = { $and: and };
     const [events, total] = await Promise.all([
       this.eventModel.find(filter, projection).sort(sort).skip(query.skip).limit(query.limit).exec(),
       this.eventModel.countDocuments(filter),
     ]);
-    return { items: await this.toSummaries(events), meta: buildPaginationMeta(query.page, query.limit, total) };
+    return { items: (await this.toSummaries(events)).map((e) => withEffectiveStatus(e, now)), meta: buildPaginationMeta(query.page, query.limit, total) };
+  }
+
+  /** Public event lists for a host's profile page. */
+  async publicEventsForHost(hostUserId: Types.ObjectId, limit = 20): Promise<{ upcoming: EventSummaryDto[]; past: EventSummaryDto[]; eventsHostedCount: number }> {
+    const now = new Date();
+    const [upcoming, past, eventsHostedCount] = await Promise.all([
+      this.eventModel.find({ $and: [{ hostId: hostUserId }, publicWhenFilter(EventWhen.Upcoming, now)] }).sort({ startAt: 1 }).limit(limit).exec(),
+      this.eventModel.find({ $and: [{ hostId: hostUserId }, publicWhenFilter(EventWhen.Past, now)] }).sort({ startAt: -1 }).limit(limit).exec(),
+      this.countHostedEvents([hostUserId]).then((m) => m.get(String(hostUserId)) ?? 0),
+    ]);
+    const [up, pa] = await Promise.all([this.toSummaries(upcoming), this.toSummaries(past)]);
+    return { upcoming: up.map((e) => withEffectiveStatus(e, now)), past: pa.map((e) => withEffectiveStatus(e, now)), eventsHostedCount };
+  }
+
+  /** Public events (published, sold out or ended; not cancelled) per host. */
+  async countHostedEvents(hostUserIds: Types.ObjectId[]): Promise<Map<string, number>> {
+    if (hostUserIds.length === 0) return new Map();
+    const rows = await this.eventModel
+      .aggregate<{ _id: Types.ObjectId; n: number }>([
+        { $match: { hostId: { $in: hostUserIds }, status: { $in: [EventStatus.Published, EventStatus.SoldOut, EventStatus.Ended] } } },
+        { $group: { _id: '$hostId', n: { $sum: 1 } } },
+      ])
+      .exec();
+    return new Map(rows.map((r) => [String(r._id), r.n]));
   }
 
   async getPublicBySlug(slugOrId: string): Promise<EventDetailDto> {
     const filter = Types.ObjectId.isValid(slugOrId) && slugOrId.length === 24 ? { _id: slugOrId } : { slug: slugOrId };
-    const event = await this.eventModel.findOne({ ...filter, status: { $in: PUBLIC_EVENT_STATUSES } }).exec();
+    // Ended and cancelled events stay viewable (with purchases blocked); drafts and suspended events do not.
+    const event = await this.eventModel.findOne({ ...filter, status: { $in: [...PUBLIC_EVENT_STATUSES, EventStatus.Cancelled] } }).exec();
     if (!event) throw AppException.notFound('Event');
     const [types, profile, category] = await Promise.all([
       this.ticketTypes.listForEvent(event._id, true),
       this.hosts.getByUserId(event.hostId).catch(() => null),
       this.categoryModel.findById(event.categoryId).exec(),
     ]);
-    return this.toDetail(event, types, profile, category);
+    const detail = this.toDetail(event, types, profile, category);
+    return { ...detail, status: withEffectiveStatus(detail, new Date()).status };
   }
 
   /** Virtual event link, only for people holding a valid or used ticket. */
@@ -435,8 +471,11 @@ export class EventsService {
   toDetail(event: EventDocument, types: TicketTypeDocument[], profile: HostProfileDocument | null, category: CategoryDocument | null): EventDetailDto {
     const summary = this.toSummary(event, profile, category);
     const plain = event.description.replace(/\s+/g, ' ').trim();
+    const now = new Date();
     return {
       ...summary,
+      isPast: event.status === EventStatus.Cancelled || event.status === EventStatus.Ended || event.endAt <= now,
+      salesOpen: (event.status === EventStatus.Published || event.status === EventStatus.SoldOut) && event.endAt > now,
       description: event.description,
       gallery: event.gallery,
       venue: plainVenue(event.venue),
@@ -592,4 +631,36 @@ export class EventsService {
       throw new AppException(ErrorCode.EventNotSellable, 'This event has ended', HttpStatus.UNPROCESSABLE_ENTITY);
     }
   }
+}
+
+/** Time window of the public catalogue. Never includes drafts, events in review or suspended events. */
+function publicWhenFilter(when: EventWhen, now: Date): FilterQuery<Event> {
+  const live = [EventStatus.Published, EventStatus.SoldOut];
+  if (when === EventWhen.Upcoming) return { status: { $in: live }, endAt: { $gte: now } };
+  const past: FilterQuery<Event>[] = [
+    { status: { $in: [EventStatus.Ended, EventStatus.Cancelled] } },
+    // Ended but not yet marked ENDED by the maintenance job.
+    { status: { $in: live }, endAt: { $lt: now } },
+  ];
+  if (when === EventWhen.Past) return { $or: past };
+  return { status: { $in: [...live, EventStatus.Ended, EventStatus.Cancelled] } };
+}
+
+function publicStatusFilter(status: PublicStatusFilter, now: Date): FilterQuery<Event> {
+  switch (status) {
+    case 'PUBLISHED':
+      return { status: EventStatus.Published, endAt: { $gte: now } };
+    case 'SOLD_OUT':
+      return { status: EventStatus.SoldOut, endAt: { $gte: now } };
+    case 'CANCELLED':
+      return { status: EventStatus.Cancelled };
+    default: // ENDED / COMPLETED
+      return { $or: [{ status: EventStatus.Ended }, { status: { $in: [EventStatus.Published, EventStatus.SoldOut] }, endAt: { $lt: now } }] };
+  }
+}
+
+/** Reports ENDED for events past their end time that the maintenance job has not marked yet. */
+function withEffectiveStatus<T extends { status: EventStatus; endAt: Date }>(event: T, now: Date): T {
+  const live = event.status === EventStatus.Published || event.status === EventStatus.SoldOut;
+  return live && new Date(event.endAt) <= now ? { ...event, status: EventStatus.Ended } : event;
 }

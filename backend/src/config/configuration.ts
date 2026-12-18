@@ -33,7 +33,7 @@ export interface AppConfig {
   paystack: { secretKey: string; publicKey?: string; webhookSecret: string; baseUrl: string };
   google: { clientId?: string; clientSecret?: string };
   email: { provider: 'resend' | 'log'; resendApiKey?: string; from: string };
-  sms: { provider: 'termii' | 'log' | 'disabled'; termiiApiKey?: string; termiiSenderId: string };
+  sms: { provider: 'termii' | 'log' | 'disabled'; termiiApiKey?: string; termiiSenderId: string; termiiChannel: 'generic' | 'dnd' };
   whatsapp: { enabled: boolean };
   cloudinary: { cloudName?: string; apiKey?: string; apiSecret?: string };
   platformDefaults: {
@@ -85,7 +85,7 @@ export function buildConfiguration(env: EnvironmentVariables): AppConfig {
     },
     google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET },
     email: { provider: env.EMAIL_PROVIDER, resendApiKey: env.RESEND_API_KEY, from: env.EMAIL_FROM },
-    sms: { provider: env.SMS_PROVIDER, termiiApiKey: env.TERMII_API_KEY, termiiSenderId: env.TERMII_SENDER_ID },
+    sms: { provider: env.SMS_PROVIDER, termiiApiKey: env.TERMII_API_KEY, termiiSenderId: env.TERMII_SENDER_ID.trim(), termiiChannel: env.TERMII_CHANNEL },
     whatsapp: { enabled: env.WHATSAPP_ENABLED },
     cloudinary: {
       cloudName: env.CLOUDINARY_CLOUD_NAME,

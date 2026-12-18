@@ -121,12 +121,13 @@ export class TermiiSmsProvider extends SmsProvider {
     const to = message.to.replace(/^\+/, '');
     // With an approved sender ID: the Messaging API. Without one: the Number
     // API, which sends from a Termii-managed number and needs no sender ID.
+    const base = sms.termiiBaseUrl;
     const [url, payload] = sms.termiiSenderId
       ? [
-          'https://api.ng.termii.com/api/sms/send',
+          `${base}/api/sms/send`,
           { api_key: sms.termiiApiKey, to, from: sms.termiiSenderId, sms: message.body, type: 'plain', channel: sms.termiiChannel },
         ]
-      : ['https://api.ng.termii.com/api/sms/number/send', { api_key: sms.termiiApiKey, to, sms: message.body }];
+      : [`${base}/api/sms/number/send`, { api_key: sms.termiiApiKey, to, sms: message.body }];
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -134,6 +135,11 @@ export class TermiiSmsProvider extends SmsProvider {
       signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
     });
     const body = (await res.json().catch(() => ({}))) as { message_id?: string; message?: string };
+    if (res.status === 404) {
+      throw new PermanentDeliveryError(
+        `Termii rejected SMS (404 at ${url}): ${body.message ?? 'not found'}. Check TERMII_BASE_URL matches your Termii dashboard${sms.termiiSenderId ? '' : ', and that the Number API is enabled on your account'}.`,
+      );
+    }
     if (res.status >= 400 && res.status < 500) throw new PermanentDeliveryError(`Termii rejected SMS: ${body.message ?? res.status}`);
     if (!res.ok) throw new Error(`Termii error ${res.status}`);
     return { providerMessageId: body.message_id ?? null };

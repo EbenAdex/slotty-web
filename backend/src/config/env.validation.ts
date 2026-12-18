@@ -119,6 +119,10 @@ export class EnvironmentVariables {
   @IsString()
   TERMII_SENDER_ID = '';
 
+  /** Your account's base URL from the Termii dashboard (each account has its own). Required when SMS_PROVIDER=termii. */
+  @IsOptional() @IsUrl({ require_tld: true, protocols: ['https'], require_protocol: true })
+  TERMII_BASE_URL?: string;
+
   /**
    * Termii route when a sender ID is set: generic (cheaper; does not reach
    * numbers on DND) or dnd (reaches every number; needs DND activation on the
@@ -217,6 +221,9 @@ export function validateEnvironment(config: Record<string, unknown>): Environmen
   }
   if (validated.SMS_PROVIDER === 'termii' && !validated.TERMII_API_KEY) {
     throw new Error('Invalid environment configuration:\n  TERMII_API_KEY is required when SMS_PROVIDER=termii');
+  }
+  if (validated.SMS_PROVIDER === 'termii' && !validated.TERMII_BASE_URL) {
+    throw new Error('Invalid environment configuration:\n  TERMII_BASE_URL is required when SMS_PROVIDER=termii (copy it from your Termii dashboard)');
   }
   if (validated.NODE_ENV === NodeEnvironment.Production) {
     if (!validated.RATE_LIMIT_ENABLED) {

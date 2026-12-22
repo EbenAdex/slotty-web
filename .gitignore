@@ -47,5 +47,6 @@ config.bat
 # Editor config is per-developer; never commit auto-run tasks.
 
 # Editor config is per-developer; never commit auto-run tasks.
+.vscode/
 init
 backend/init

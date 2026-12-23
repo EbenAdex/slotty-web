@@ -312,7 +312,7 @@ export function AdminConsoleProvider({ children }: { children: React.ReactNode }
       payouts: pendingPayouts,
       fees: 0,
       privacy: pendingPrivacy,
-      support: 2, // Open support tickets (mock feed)
+      support: 0,
       audit: 0,
       security: 0,
     };

@@ -30,6 +30,7 @@ import {
   PayoutDto,
   formatNairaFromMinor,
 } from "@/types/api";
+import { getEffectiveEventStatus, getEffectiveTicketStatus } from "@/lib/event-expiry";
 
 export default function HostDashboardPage() {
   const { user, isLoading: authLoading, refreshUser } = useAuth();
@@ -408,13 +409,14 @@ export default function HostDashboardPage() {
                 {events.length === 0 && <option value="">No events created yet</option>}
                 {events.map((ev) => (
                   <option key={ev.id} value={ev.id}>
-                    {ev.title} ({ev.status})
+                    {ev.title} ({getEffectiveEventStatus(ev)})
                   </option>
                 ))}
               </select>
             </div>
 
-            {eventDash?.status === "DRAFT" && (
+            {eventDash &&
+              getEffectiveEventStatus(eventDash) === "DRAFT" && (
               <button
                 type="button"
                 onClick={handlePublishSelected}
@@ -547,7 +549,9 @@ export default function HostDashboardPage() {
                           <td className="py-2.5 text-white/70">{att.email}</td>
                           <td className="py-2.5">{att.ticketTypeName}</td>
                           <td className="py-2.5 text-[#9ee04a]">{att.ticketId}</td>
-                          <td className="py-2.5">{att.status}</td>
+                          <td className="py-2.5">
+                            {getEffectiveTicketStatus(att)}
+                          </td>
                         </tr>
                       ))}
                     </tbody>

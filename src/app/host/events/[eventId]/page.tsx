@@ -26,6 +26,7 @@ import {
 import { ApiError } from "@/lib/api-client";
 import { downloadProtectedFile } from "@/lib/download-file";
 import { formatNairaFromMinor } from "@/types/api";
+import { getEffectiveEventStatus, getEffectiveTicketStatus } from "@/lib/event-expiry";
 import {
   getHostEventDetail,
   updateHostEvent,
@@ -385,7 +386,7 @@ export default function HostEventManagePage() {
   }
 
   const tiers = event.ticketTypes || event.tiers || [];
-  const statusUpper = (event.status || "DRAFT").toUpperCase();
+  const statusUpper = getEffectiveEventStatus(event);
   const soldTotal =
     dashboard?.ticketsSold ?? dashboard?.totalSold ?? 0;
   const capacityTotal =
@@ -1008,7 +1009,7 @@ export default function HostEventManagePage() {
                           {att.tierName || att.ticketTypeName || "Standard"}
                         </td>
                         <td className="py-3 pr-4 uppercase text-white/80">
-                          {att.status || "VALID"}
+                          {getEffectiveTicketStatus(att)}
                         </td>
                       </tr>
                     ))}

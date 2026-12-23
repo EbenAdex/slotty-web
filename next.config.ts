@@ -7,7 +7,6 @@ const withBundleAnalyzer = bundleAnalyzer({
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  serverExternalPackages: ["msw"], // Prevents Webpack server pass from inspecting msw/browser
   images: {
     remotePatterns: [
       {

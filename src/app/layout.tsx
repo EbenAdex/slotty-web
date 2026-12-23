@@ -3,15 +3,31 @@ export const dynamic = "force-dynamic";
 import type { Metadata } from "next";
 import { AuthProvider } from "@/components/shared/AuthProvider";
 import { ReactQueryProvider } from "@/components/shared/ReactQueryProvider";
-import { MSWProvider } from "@/components/shared/MSWProvider";
 import { Header } from "@/components/shared/Header";
 import { Footer } from "@/components/shared/Footer";
 import { TelemetryAndConsent } from "@/components/TelemetryAndConsent";
 import "./globals.css";
 
+const appUrl = process.env.NEXT_PUBLIC_APP_URL;
+
 export const metadata: Metadata = {
-  title: "Slotty | Event Ticketing & Gate Control",
-  description: "Capacity-controlled event discovery and ticketing platform.",
+  ...(appUrl ? { metadataBase: new URL(appUrl) } : {}),
+  title: {
+    default: "Slotty | Event Ticketing & Gate Control",
+    template: "%s | Slotty",
+  },
+  description:
+    "Discover events across Nigeria and book verified QR tickets with real-time capacity protection.",
+  icons: {
+    icon: "/logo.svg",
+  },
+  openGraph: {
+    title: "Slotty | Event Ticketing & Gate Control",
+    description:
+      "Discover events across Nigeria and book verified QR tickets with real-time capacity protection.",
+    type: "website",
+    siteName: "Slotty",
+  },
 };
 
 export default function RootLayout({
@@ -28,18 +44,15 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className="bg-slate-950 text-white antialiased min-h-screen flex flex-col justify-between">
-        <MSWProvider>
-          <ReactQueryProvider>
-            <AuthProvider>
-             
-              <Header />
-              <main className="flex-1">{children}</main>
-              <Footer />
-              <TelemetryAndConsent />
-            </AuthProvider>
-          </ReactQueryProvider>
-        </MSWProvider>
+      <body className="bg-[#070707] text-white antialiased min-h-screen flex flex-col justify-between">
+        <ReactQueryProvider>
+          <AuthProvider>
+            <Header />
+            <main className="flex-1">{children}</main>
+            <Footer />
+            <TelemetryAndConsent />
+          </AuthProvider>
+        </ReactQueryProvider>
       </body>
     </html>
   );

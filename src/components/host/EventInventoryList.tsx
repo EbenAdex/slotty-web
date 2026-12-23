@@ -6,6 +6,7 @@ import Link from "next/link";
 import { ExternalLink, ShieldAlert, Eye, PauseCircle, PlayCircle } from "lucide-react";
 import { Event } from "@/types";
 import { formatCurrency, formatDate } from "@/lib/utils";
+import { getEffectiveEventStatus } from "@/lib/event-expiry";
 
 interface EventInventoryListProps {
   events: Event[];
@@ -60,15 +61,20 @@ const fillPercentage = Math.round((totalSold / event.totalCapacity) * 100);
                   <div>
                     <div className="flex items-center gap-2">
                       <h4 className="font-bold text-slate-900 text-sm">{event.title}</h4>
+                    {(() => {
+                      const effectiveStatus = getEffectiveEventStatus(event);
+                      return (
                       <span
                         className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          event.status === "PUBLISHED"
+                        effectiveStatus === "PUBLISHED"
                             ? "bg-emerald-50 text-emerald-700"
                             : "bg-slate-100 text-slate-600"
                         }`}
                       >
-                        {event.status}
+                      {effectiveStatus}
                       </span>
+                      );
+                    })()}
                     </div>
                     <p className="text-xs text-slate-500">
                       {formatDate(event.startDate)} • {event.venue}

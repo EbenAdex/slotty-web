@@ -1,35 +1,280 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { Search, Calendar, MapPin, ArrowRight, Loader2 } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
+import {
+  getEffectiveEventStatus,
+  getEventLifecyclePhase,
+  resolveEndAt,
+  resolveStartAt,
+  type EventLifecyclePhase,
+} from "@/lib/event-expiry";
 
 interface DirectoryEvent {
   id: string;
   slug: string;
   title: string;
+  status?: string;
   city?: string;
   venueName?: string;
   startAt?: string;
+  startsAt?: string;
   startDate?: string;
+  endAt?: string;
+  endsAt?: string;
+  endDate?: string;
   bannerUrl?: string;
   minPrice?: number;
   minPriceMinor?: number;
+  hostName?: string | null;
+  host?: {
+    id?: string;
+    hostId?: string;
+    displayName?: string | null;
+    organisationName?: string | null;
+  } | null;
+}
+
+function toAscMs(iso?: string | null): number {
+  if (!iso) return Number.POSITIVE_INFINITY;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : Number.POSITIVE_INFINITY;
+}
+
+function toDescMs(iso?: string | null): number {
+  if (!iso) return Number.NEGATIVE_INFINITY;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : Number.NEGATIVE_INFINITY;
+}
+
+function formatPrice(ev: DirectoryEvent): string {
+  const naira =
+    typeof ev.minPrice === "number"
+      ? ev.minPrice
+      : typeof ev.minPriceMinor === "number"
+      ? ev.minPriceMinor / 100
+      : 0;
+  if (!naira || naira <= 0) return "Free";
+  return `₦${naira.toLocaleString("en-NG")}`;
+}
+
+function formatEndTime(iso?: string | null): string | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms).toLocaleString("en-NG", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function DirectoryEventCard({
+  ev,
+  phase,
+  nowMs,
+}: {
+  ev: DirectoryEvent;
+  phase: EventLifecyclePhase;
+  nowMs: number;
+}) {
+  const rawStart = resolveStartAt(ev);
+  const rawEnd = resolveEndAt(ev);
+  const effectiveStatus = getEffectiveEventStatus(ev, nowMs);
+  const isCompleted = phase === "COMPLETED";
+  const isLive = phase === "LIVE";
+  const formattedEnd = formatEndTime(rawEnd);
+  const hostId = ev.host?.hostId || ev.host?.id;
+  const hostLabel =
+    ev.host?.displayName || ev.host?.organisationName || ev.hostName || null;
+
+  const completedBadgeLabel =
+    effectiveStatus === "CANCELLED" || effectiveStatus === "SUSPENDED"
+      ? effectiveStatus
+      : "COMPLETED";
+
+  const footerLabel = isCompleted
+    ? "View Event Details"
+    : isLive
+    ? "Live • Select Tickets"
+    : "Select Tickets";
+
+  return (
+    <div
+      className={`group relative rounded-2xl border overflow-hidden transition-colors flex flex-col justify-between ${
+        isCompleted
+          ? "border-white/10 bg-[#0d0d0d] hover:border-zinc-500/60"
+          : isLive
+          ? "border-[#9ee04a]/40 bg-[#0f0f0f] hover:border-[#9ee04a]"
+          : "border-white/10 bg-[#0f0f0f] hover:border-[#9ee04a]/60"
+      }`}
+    >
+      <Link
+        href={`/events/${ev.slug}`}
+        aria-label={ev.title}
+        className="absolute inset-0 z-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#9ee04a]"
+      />
+
+      <div className="relative z-[1] pointer-events-none">
+        <div className="aspect-[16/9] bg-[#161616] relative overflow-hidden">
+          {ev.bannerUrl ? (
+            <Image
+              src={ev.bannerUrl}
+              alt={ev.title}
+              fill
+              unoptimized
+              className={`object-cover transition-transform duration-300 ${
+                isCompleted
+                  ? "grayscale opacity-65 group-hover:opacity-80"
+                  : "group-hover:scale-105"
+              }`}
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center text-xs font-mono text-white/30">
+              SLOTTY LIVE
+            </div>
+          )}
+
+          {(isLive || isCompleted || hostLabel) && (
+            <div className="absolute top-3 left-3 flex max-w-[calc(100%-6.5rem)] flex-wrap items-center gap-1.5">
+              {isLive && (
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#9ee04a] px-2.5 py-1 text-[10px] font-mono font-extrabold uppercase text-black">
+                  <span className="h-1.5 w-1.5 rounded-full bg-black animate-pulse" />
+                  Live Now
+                </span>
+              )}
+
+              {isCompleted && (
+                <span
+                  className={`rounded-lg border px-2.5 py-1 text-[10px] font-mono font-bold uppercase backdrop-blur-md ${
+                    completedBadgeLabel === "CANCELLED" || completedBadgeLabel === "SUSPENDED"
+                      ? "border-rose-500/40 bg-rose-950/80 text-rose-300"
+                      : "border-zinc-500/40 bg-black/80 text-zinc-300"
+                  }`}
+                >
+                  {completedBadgeLabel}
+                </span>
+              )}
+
+              {hostLabel &&
+                (hostId ? (
+                  <Link
+                    href={`/hosts/${encodeURIComponent(hostId)}`}
+                    className={`pointer-events-auto max-w-[140px] truncate rounded-lg border px-2.5 py-1 text-[10px] font-mono font-bold uppercase backdrop-blur-md transition-colors hover:border-[#9ee04a] hover:text-[#9ee04a] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9ee04a] ${
+                      isCompleted
+                        ? "border-zinc-500/40 bg-black/80 text-zinc-200"
+                        : "border-white/25 bg-black/75 text-white"
+                    }`}
+                    title={`View ${hostLabel}'s profile`}
+                  >
+                    {hostLabel}
+                  </Link>
+                ) : (
+                  <span
+                    className={`max-w-[140px] truncate rounded-lg border px-2.5 py-1 text-[10px] font-mono font-bold uppercase backdrop-blur-md ${
+                      isCompleted
+                        ? "border-zinc-500/40 bg-black/80 text-zinc-200"
+                        : "border-white/25 bg-black/75 text-white/85"
+                    }`}
+                  >
+                    {hostLabel}
+                  </span>
+                ))}
+            </div>
+          )}
+
+          <span
+            className={`absolute top-3 right-3 shrink-0 rounded-lg bg-black/80 backdrop-blur-md border border-white/15 px-2.5 py-1 text-xs font-mono font-bold ${
+              isCompleted ? "text-zinc-300" : "text-[#9ee04a]"
+            }`}
+          >
+            {formatPrice(ev)}
+          </span>
+        </div>
+
+        <div className="p-5 space-y-2.5">
+          {rawStart && (
+            <div
+              className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-mono ${
+                isCompleted ? "text-zinc-400" : "text-[#9ee04a]"
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Calendar className="h-3.5 w-3.5" />
+                <span>
+                  {new Date(rawStart).toLocaleDateString("en-NG", {
+                    weekday: "short",
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  })}
+                </span>
+              </span>
+              {isLive && formattedEnd && (
+                <span className="text-white/60">• Ends {formattedEnd}</span>
+              )}
+              {isCompleted && formattedEnd && (
+                <span className="text-zinc-500">• Ended {formattedEnd}</span>
+              )}
+            </div>
+          )}
+
+          <h3
+            className={`text-lg font-extrabold transition-colors line-clamp-2 ${
+              isCompleted
+                ? "text-white/80 group-hover:text-white"
+                : "text-white group-hover:text-[#9ee04a]"
+            }`}
+          >
+            {ev.title}
+          </h3>
+
+          {(ev.venueName || ev.city) && (
+            <p className="flex items-center gap-1.5 text-xs text-white/60">
+              <MapPin className="h-3.5 w-3.5 shrink-0 text-white/40" />
+              <span className="truncate">
+                {[ev.venueName, ev.city].filter(Boolean).join(" • ")}
+              </span>
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div
+        className={`relative z-[1] pointer-events-none px-5 py-3.5 border-t border-white/10 flex items-center justify-between text-xs font-mono font-bold ${
+          isCompleted
+            ? "text-zinc-400 group-hover:text-white"
+            : "text-white/80 group-hover:text-[#9ee04a]"
+        }`}
+      >
+        <span>{footerLabel}</span>
+        <ArrowRight className="h-4 w-4" />
+      </div>
+    </div>
+  );
 }
 
 export default function ExploreEventsPage() {
   const [events, setEvents] = useState<DirectoryEvent[]>([]);
   const [cities, setCities] = useState<string[]>([]);
   const [categories, setCategories] = useState<{ slug: string; name: string }[]>([]);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const [query, setQuery] = useState("");
   const [selectedCity, setSelectedCity] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("");
   const [loading, setLoading] = useState(true);
 
- useEffect(() => {
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
     Promise.all([
       apiRequest<unknown>("/api/v1/cities", { skipAuth: true }).catch(() => []),
       apiRequest<unknown>("/api/v1/categories", { skipAuth: true }).catch(() => []),
@@ -56,8 +301,18 @@ export default function ExploreEventsPage() {
 
       const rawCats = Array.isArray(catsRes)
         ? catsRes
-        : (catsRes as { categories?: { slug: string; name: string }[]; items?: { slug: string; name: string }[] })?.categories ||
-          (catsRes as { categories?: { slug: string; name: string }[]; items?: { slug: string; name: string }[] })?.items ||
+        : (
+            catsRes as {
+              categories?: { slug: string; name: string }[];
+              items?: { slug: string; name: string }[];
+            }
+          )?.categories ||
+          (
+            catsRes as {
+              categories?: { slug: string; name: string }[];
+              items?: { slug: string; name: string }[];
+            }
+          )?.items ||
           [];
 
       setCities(normalizedCities);
@@ -73,6 +328,7 @@ export default function ExploreEventsPage() {
     if (query.trim()) params.set("q", query.trim());
     if (selectedCity) params.set("city", selectedCity);
     if (selectedCategory) params.set("category", selectedCategory);
+    params.set("includePast", "true");
 
     const qs = params.toString();
     apiRequest<DirectoryEvent[] | { items: DirectoryEvent[] }>(
@@ -82,6 +338,7 @@ export default function ExploreEventsPage() {
       .then((res) => {
         if (!active) return;
         setEvents(Array.isArray(res) ? res : res?.items || []);
+        setNowMs(Date.now());
       })
       .catch(() => {
         if (active) setEvents([]);
@@ -95,16 +352,32 @@ export default function ExploreEventsPage() {
     };
   }, [query, selectedCity, selectedCategory]);
 
-  const formatPrice = (ev: DirectoryEvent) => {
-    const naira =
-      typeof ev.minPrice === "number"
-        ? ev.minPrice
-        : typeof ev.minPriceMinor === "number"
-        ? ev.minPriceMinor / 100
-        : 0;
-    if (!naira || naira <= 0) return "Free";
-    return `₦${naira.toLocaleString("en-NG")}`;
-  };
+  const { liveEvents, upcomingEvents, completedEvents } = useMemo(() => {
+    const live: DirectoryEvent[] = [];
+    const upcoming: DirectoryEvent[] = [];
+    const completed: DirectoryEvent[] = [];
+
+    for (const ev of events) {
+      const phase = getEventLifecyclePhase(ev, nowMs);
+      if (phase === "LIVE") live.push(ev);
+      else if (phase === "COMPLETED") completed.push(ev);
+      else upcoming.push(ev);
+    }
+
+    live.sort((a, b) => toAscMs(resolveEndAt(a)) - toAscMs(resolveEndAt(b)));
+    upcoming.sort((a, b) => toAscMs(resolveStartAt(a)) - toAscMs(resolveStartAt(b)));
+    completed.sort(
+      (a, b) =>
+        toDescMs(resolveEndAt(b) || resolveStartAt(b)) -
+        toDescMs(resolveEndAt(a) || resolveStartAt(a))
+    );
+
+    return {
+      liveEvents: live,
+      upcomingEvents: upcoming,
+      completedEvents: completed,
+    };
+  }, [events, nowMs]);
 
   return (
     <div className="min-h-screen bg-[#070707] text-white py-10 px-4">
@@ -158,7 +431,7 @@ export default function ExploreEventsPage() {
           </select>
         </div>
 
-        {/* Event Cards */}
+        {/* Event Sections */}
         {loading ? (
           <div className="py-16 flex items-center justify-center gap-2 text-xs font-mono text-white/60">
             <Loader2 className="h-5 w-5 animate-spin text-[#9ee04a]" />
@@ -182,70 +455,74 @@ export default function ExploreEventsPage() {
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {events.map((ev) => {
-              const rawDate = ev.startAt || ev.startDate;
-              return (
-                <Link
-                  key={ev.id}
-                  href={`/events/${ev.slug}`}
-                  className="group rounded-2xl border border-white/10 bg-[#0f0f0f] overflow-hidden hover:border-[#9ee04a]/60 transition-colors flex flex-col justify-between"
-                >
-                  <div>
-                    <div className="aspect-[16/9] bg-[#161616] relative overflow-hidden">
-                      {ev.bannerUrl ? (
-                        <Image
-                          src={ev.bannerUrl}
-                          alt={ev.title}
-                          fill
-                          unoptimized
-                          className="object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-xs font-mono text-white/30">
-                          SLOTTY LIVE
-                        </div>
-                      )}
-                      <span className="absolute top-3 right-3 rounded-lg bg-black/80 backdrop-blur-md border border-white/15 px-2.5 py-1 text-xs font-mono font-bold text-[#9ee04a]">
-                        {formatPrice(ev)}
-                      </span>
-                    </div>
-
-                    <div className="p-5 space-y-2.5">
-                      {rawDate && (
-                        <div className="flex items-center gap-2 text-[11px] font-mono text-[#9ee04a]">
-                          <Calendar className="h-3.5 w-3.5" />
-                          <span>
-                            {new Date(rawDate).toLocaleDateString("en-NG", {
-                              weekday: "short",
-                              day: "numeric",
-                              month: "short",
-                              year: "numeric",
-                            })}
-                          </span>
-                        </div>
-                      )}
-                      <h2 className="text-lg font-extrabold text-white group-hover:text-[#9ee04a] transition-colors line-clamp-2">
-                        {ev.title}
-                      </h2>
-                      {(ev.venueName || ev.city) && (
-                        <p className="flex items-center gap-1.5 text-xs text-white/60">
-                          <MapPin className="h-3.5 w-3.5 shrink-0 text-white/40" />
-                          <span className="truncate">
-                            {[ev.venueName, ev.city].filter(Boolean).join(" • ")}
-                          </span>
-                        </p>
-                      )}
-                    </div>
+          <div className="space-y-12">
+            {liveEvents.length > 0 && (
+              <section className="space-y-4">
+                <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                  <div className="flex items-center gap-2.5">
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#9ee04a] animate-pulse" />
+                    <h2 className="text-xl font-black tracking-tight">Live Now</h2>
                   </div>
+                  <span className="text-xs font-mono text-[#9ee04a]">
+                    {liveEvents.length} ongoing
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {liveEvents.map((ev) => (
+                    <DirectoryEventCard
+                      key={ev.id}
+                      ev={ev}
+                      phase="LIVE"
+                      nowMs={nowMs}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
 
-                  <div className="px-5 py-3.5 border-t border-white/10 flex items-center justify-between text-xs font-mono font-bold text-white/80 group-hover:text-[#9ee04a]">
-                    <span>Select Tickets</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </div>
-                </Link>
-              );
-            })}
+            {upcomingEvents.length > 0 && (
+              <section className="space-y-4">
+                <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                  <h2 className="text-xl font-black tracking-tight">Upcoming Events</h2>
+                  <span className="text-xs font-mono text-white/55">
+                    {upcomingEvents.length} upcoming
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {upcomingEvents.map((ev) => (
+                    <DirectoryEventCard
+                      key={ev.id}
+                      ev={ev}
+                      phase="UPCOMING"
+                      nowMs={nowMs}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {completedEvents.length > 0 && (
+              <section className="space-y-4">
+                <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                  <h2 className="text-xl font-black tracking-tight text-white/80">
+                    Completed Events
+                  </h2>
+                  <span className="text-xs font-mono text-zinc-400">
+                    {completedEvents.length} ended
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {completedEvents.map((ev) => (
+                    <DirectoryEventCard
+                      key={ev.id}
+                      ev={ev}
+                      phase="COMPLETED"
+                      nowMs={nowMs}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
           </div>
         )}
       </div>

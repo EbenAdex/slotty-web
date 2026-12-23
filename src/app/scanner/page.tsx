@@ -29,6 +29,7 @@ import {
   OfflineManifestEntryDto,
   OfflineScanRecord,
 } from "@/lib/slotty-checkin";
+import { getEffectiveTicketStatus } from "@/lib/event-expiry";
 
 interface ScanBannerState {
   tone: "valid" | "warning" | "invalid";
@@ -297,7 +298,16 @@ export default function GateScannerPage() {
               q.qrPayload === cleaned ||
               (match.code && q.ticketCode === match.code)
           );
-          if (alreadyQueued || (match.status || "").toUpperCase() === "USED") {
+          const effectiveStatus = getEffectiveTicketStatus({
+            status: match.status,
+            eventStatus: assignments.find((a) => a.eventId === selectedEventId)?.status,
+          }, Date.now(), assignments.find((a) => a.eventId === selectedEventId)?.endAt);
+          if (
+            alreadyQueued ||
+            effectiveStatus === "USED" ||
+            effectiveStatus === "CHECKED_IN" ||
+            effectiveStatus === "SCANNED"
+          ) {
             setLastResult({
               tone: "warning",
               headline: "ALREADY SCANNED",

@@ -21,6 +21,12 @@ import {
 import { apiRequest } from "@/lib/api-client";
 import { formatNairaFromMinor } from "@/types/api";
 import { HomeBanners } from "@/components/HomeBanners";
+import {
+  getEffectiveEventStatus,
+  getEventLifecyclePhase,
+  resolveEndAt,
+  type EventLifecyclePhase,
+} from "@/lib/event-expiry";
 
 const mono = JetBrains_Mono({
   subsets: ["latin"],
@@ -46,15 +52,28 @@ interface LiveEventListItem {
   city?: string | null;
   venueName?: string | null;
   venue?: { name?: string; city?: string } | null;
-  startAt?: string;
-  startDate?: string;
-  startTime?: string;
+  startAt?: string | null;
+  startsAt?: string | null;
+  startDate?: string | null;
+  startTime?: string | null;
+  endAt?: string | null;
+  endsAt?: string | null;
+  endDate?: string | null;
   minPriceMinor?: number;
   minPrice?: number;
   ticketTypes?: { priceMinor: number; remaining?: number; capacity?: number }[];
   totalCapacity?: number;
   ticketsSold?: number;
   status?: string;
+  hostName?: string | null;
+  host?: {
+    id?: string;
+    hostId?: string;
+    displayName?: string | null;
+    organisationName?: string | null;
+    slug?: string | null;
+    isVerified?: boolean;
+  } | null;
 }
 
 /**
@@ -137,7 +156,7 @@ const css = `
 .no-scrollbar::-webkit-scrollbar{display:none}
 `;
 
-function dateChip(startIso?: string) {
+function dateChip(startIso?: string | null) {
   if (!startIso) return { day: "", month: "" };
   const d = new Date(startIso);
   if (isNaN(d.getTime())) return { day: "", month: "" };
@@ -148,7 +167,7 @@ function dateChip(startIso?: string) {
 }
 
 function formatEventDateAndTime(event: LiveEventListItem) {
-  const raw = event.startAt || event.startDate;
+  const raw = event.startAt || event.startsAt || event.startDate;
   if (!raw) return "Date TBA";
   const d = new Date(raw);
   if (isNaN(d.getTime())) return raw;
@@ -193,6 +212,13 @@ export default function HomePage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("ALL");
   const [selectedCity, setSelectedCity] = useState("ALL");
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [phaseFilter, setPhaseFilter] = useState<"ALL" | "ACTIVE" | "COMPLETED">("ALL");
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -200,7 +226,7 @@ export default function HomePage() {
     async function loadLiveCatalog() {
       try {
         const [eventsRes, citiesRes] = await Promise.all([
-          apiRequest<LiveEventListItem[] | { items: LiveEventListItem[] }>("/api/v1/events", {
+          apiRequest<LiveEventListItem[] | { items: LiveEventListItem[] }>("/api/v1/events?includePast=true", {
             skipAuth: true,
           }).catch(() => []),
           apiRequest<unknown>("/api/v1/cities", {
@@ -212,6 +238,7 @@ export default function HomePage() {
 
         const list = Array.isArray(eventsRes) ? eventsRes : eventsRes?.items || [];
         setEvents(list);
+        setNowMs(Date.now());
 
         const rawCities = Array.isArray(citiesRes)
           ? citiesRes
@@ -251,6 +278,13 @@ export default function HomePage() {
     return events.filter((event) => {
       const venue = event.venue?.name || event.venueName || "";
       const city = event.venue?.city || event.city || "";
+      const hostLabel = [
+        event.host?.displayName,
+        event.host?.organisationName,
+        event.hostName,
+      ]
+        .filter(Boolean)
+        .join(" ");
       const categoryName = getCategoryLabel(event.category);
 
       const q = searchQuery.trim().toLowerCase();
@@ -258,7 +292,8 @@ export default function HomePage() {
         !q ||
         event.title.toLowerCase().includes(q) ||
         venue.toLowerCase().includes(q) ||
-        city.toLowerCase().includes(q);
+        city.toLowerCase().includes(q) ||
+        hostLabel.toLowerCase().includes(q);
 
       const matchesCategory =
         selectedCategory === "ALL" ||
@@ -270,6 +305,265 @@ export default function HomePage() {
       return matchesSearch && matchesCategory && matchesCity;
     });
   }, [events, searchQuery, selectedCategory, selectedCity]);
+
+  const { liveEvents, upcomingEvents, completedEvents } = useMemo(() => {
+    const live: LiveEventListItem[] = [];
+    const upcoming: LiveEventListItem[] = [];
+    const completed: LiveEventListItem[] = [];
+
+    for (const event of filteredEvents) {
+      const phase = getEventLifecyclePhase(event, nowMs);
+      if (phase === "LIVE") live.push(event);
+      else if (phase === "COMPLETED") completed.push(event);
+      else upcoming.push(event);
+    }
+
+    const toMs = (iso?: string | null, fallback = Number.POSITIVE_INFINITY) => {
+      if (!iso) return fallback;
+      const ms = Date.parse(iso);
+      return Number.isFinite(ms) ? ms : fallback;
+    };
+
+    live.sort((a, b) => toMs(resolveEndAt(a)) - toMs(resolveEndAt(b)));
+    upcoming.sort(
+      (a, b) =>
+        toMs(a.startAt || a.startsAt || a.startDate) -
+        toMs(b.startAt || b.startsAt || b.startDate)
+    );
+    completed.sort(
+      (a, b) =>
+        toMs(
+          resolveEndAt(b) || b.startAt || b.startsAt || b.startDate,
+          Number.NEGATIVE_INFINITY
+        ) -
+        toMs(
+          resolveEndAt(a) || a.startAt || a.startsAt || a.startDate,
+          Number.NEGATIVE_INFINITY
+        )
+    );
+
+    return {
+      liveEvents: live,
+      upcomingEvents: upcoming,
+      completedEvents: completed,
+    };
+  }, [filteredEvents, nowMs]);
+
+  const showLive = phaseFilter !== "COMPLETED" && liveEvents.length > 0;
+  const showUpcoming = phaseFilter !== "COMPLETED" && upcomingEvents.length > 0;
+  const showCompleted = phaseFilter !== "ACTIVE" && completedEvents.length > 0;
+  const visibleCount =
+    (showLive ? liveEvents.length : 0) +
+    (showUpcoming ? upcomingEvents.length : 0) +
+    (showCompleted ? completedEvents.length : 0);
+
+  const renderEventCard = (event: LiveEventListItem, phase: EventLifecyclePhase) => {
+    const totalCap = event.totalCapacity || 0;
+    const sold = event.ticketsSold || 0;
+    const capacityPercent =
+      totalCap > 0 ? Math.min(100, Math.round((sold / totalCap) * 100)) : 0;
+    const soldOut =
+      event.status === "SOLD_OUT" || (totalCap > 0 && capacityPercent >= 100);
+    const effectiveStatus = getEffectiveEventStatus(event, nowMs);
+    const isLive = phase === "LIVE";
+    const isCompleted = phase === "COMPLETED";
+    const lowestPriceMinor = getLowestPriceMinor(event);
+    const chip = dateChip(event.startAt || event.startsAt || event.startDate);
+    const categoryLabel = getCategoryLabel(event.category);
+    const venueLabel = event.venue?.name || event.venueName || "Venue TBA";
+    const cityLabel = event.venue?.city || event.city || "Nigeria";
+    const hostId = event.host?.hostId || event.host?.id;
+    const hostLabel =
+      event.host?.displayName || event.host?.organisationName || event.hostName || null;
+    const rawEnd = resolveEndAt(event);
+    const endMs = rawEnd ? Date.parse(rawEnd) : NaN;
+    const endLabel = Number.isFinite(endMs)
+      ? new Date(endMs).toLocaleString("en-NG", {
+          day: "numeric",
+          month: "short",
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      : null;
+    const completedBadge =
+      effectiveStatus === "CANCELLED" || effectiveStatus === "SUSPENDED"
+        ? effectiveStatus
+        : "COMPLETED";
+
+    return (
+      <li
+        key={event.id}
+        className="transition-[filter,transform] duration-300 focus-within:[filter:drop-shadow(0_0_2px_#9ee04a)_drop-shadow(0_0_2px_#9ee04a)] motion-reduce:transition-none [@media(hover:hover)]:hover:-translate-y-1 [@media(hover:hover)]:hover:[filter:drop-shadow(0_10px_20px_rgba(158,224,74,0.22))]"
+      >
+        <div
+          className={`slotty-card group relative block bg-[#cbc6c5] text-[#0b0b0b] ${
+            isCompleted ? "opacity-85" : ""
+          }`}
+        >
+          <Link
+            href={`/events/${event.slug}`}
+            aria-label={event.title}
+            className="absolute inset-0 z-0 focus:outline-none"
+          />
+
+          {/* Cover */}
+          <div className="pointer-events-none relative z-[1] h-[168px] overflow-hidden bg-black">
+            {event.bannerUrl ? (
+              <Image
+                src={event.bannerUrl}
+                alt={event.title}
+                fill
+                unoptimized
+                className={`object-cover transition duration-500 motion-reduce:transition-none ${
+                  isCompleted
+                    ? "grayscale opacity-65 group-hover:opacity-85"
+                    : "[@media(hover:hover)]:grayscale [@media(hover:hover)]:group-hover:scale-105 [@media(hover:hover)]:group-hover:grayscale-0"
+                }`}
+              />
+            ) : (
+              <div
+                className={`${mono.className} flex h-full w-full items-center justify-center text-xs font-bold uppercase tracking-widest text-white/40`}
+              >
+                SLOTTY VERIFIED
+              </div>
+            )}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/30" />
+
+            <div className="absolute left-3 top-3 flex max-w-[calc(100%-6.5rem)] flex-wrap items-center gap-1.5">
+              <span
+                className={`${mono.className} border border-white/30 bg-black/70 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-white`}
+              >
+                {categoryLabel}
+              </span>
+              {isLive && (
+                <span
+                  className={`${mono.className} inline-flex items-center gap-1 border border-black bg-[#9ee04a] px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-black`}
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-black animate-pulse" />
+                  Live Now
+                </span>
+              )}
+              {isCompleted && (
+                <span
+                  className={`${mono.className} border border-white/30 bg-black/85 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-200`}
+                >
+                  {completedBadge}
+                </span>
+              )}
+              {hostLabel &&
+                (hostId ? (
+                  <Link
+                    href={`/hosts/${encodeURIComponent(hostId)}`}
+                    className={`${mono.className} pointer-events-auto max-w-[130px] truncate border border-white/30 bg-black/80 px-2 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors hover:border-[#9ee04a] hover:text-[#9ee04a] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9ee04a] ${
+                      isCompleted ? "text-zinc-200" : "text-white"
+                    }`}
+                    title={`View ${hostLabel}'s profile`}
+                  >
+                    {hostLabel}
+                  </Link>
+                ) : (
+                  <span
+                    className={`${mono.className} max-w-[130px] truncate border border-white/30 bg-black/80 px-2 py-1 text-[10px] font-bold uppercase tracking-wider ${
+                      isCompleted ? "text-zinc-200" : "text-white/85"
+                    }`}
+                  >
+                    {hostLabel}
+                  </span>
+                ))}
+            </div>
+
+            <span
+              className={`${mono.className} absolute right-3 top-3 shrink-0 border border-black px-2.5 py-1 text-[11px] font-extrabold uppercase ${
+                isCompleted ? "bg-zinc-300 text-black" : "bg-[#9ee04a] text-black"
+              }`}
+            >
+              {lowestPriceMinor === 0 ? "Free" : formatNairaFromMinor(lowestPriceMinor)}
+            </span>
+            {chip.day && (
+              <div
+                className={`${mono.className} absolute bottom-3 left-3 flex items-baseline gap-1.5 bg-black/80 px-2.5 py-1 text-white`}
+              >
+                <span
+                  className={`text-xl font-extrabold leading-none ${
+                    isCompleted ? "text-zinc-300" : "text-[#9ee04a]"
+                  }`}
+                >
+                  {chip.day}
+                </span>
+                <span className="text-[11px] font-bold tracking-wider">{chip.month}</span>
+              </div>
+            )}
+          </div>
+
+          {/* Body */}
+          <div className="slotty-grain pointer-events-none relative z-[1] space-y-4 border-t border-dashed border-black/50 p-5">
+            <h3
+              className={`${mono.className} line-clamp-1 text-base font-extrabold uppercase tracking-tight sm:text-[17px]`}
+            >
+              {event.title}
+            </h3>
+
+            <div className="space-y-1.5 text-[13px] font-medium">
+              <div className="flex items-center gap-2">
+                <Calendar className="h-3.5 w-3.5 flex-shrink-0" />
+                <span>
+                  {formatEventDateAndTime(event)}
+                  {isLive && endLabel ? ` • Ends ${endLabel}` : ""}
+                  {isCompleted && endLabel ? ` • Ended ${endLabel}` : ""}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <MapPin className="h-3.5 w-3.5 flex-shrink-0" />
+                <span className="line-clamp-1">
+                  {venueLabel}, {cityLabel}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className={`${mono.className} flex items-center justify-between text-[10px] font-bold uppercase`}>
+                <span className="text-black/60">Venue capacity</span>
+                <span>
+                  {isCompleted
+                    ? completedBadge
+                    : soldOut
+                    ? "Sold out"
+                    : totalCap > 0
+                    ? `${capacityPercent}% claimed`
+                    : "Tickets on sale"}
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden bg-black/20">
+                <div
+                  className={`h-full transition-all duration-300 ${
+                    isCompleted ? "bg-black/45" : "bg-black"
+                  }`}
+                  style={{ width: `${totalCap > 0 ? capacityPercent : isCompleted ? 0 : 100}%` }}
+                />
+              </div>
+            </div>
+
+            <span
+              className={`${mono.className} flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[4px] border border-black py-2.5 text-xs font-bold uppercase tracking-wider transition-colors ${
+                isCompleted
+                  ? "bg-black/15 text-black group-hover:bg-black/25"
+                  : "bg-[#9ee04a] group-hover:bg-[#b2ee62]"
+              }`}
+            >
+              {isCompleted
+                ? "View past event"
+                : soldOut
+                ? "View event"
+                : isLive
+                ? "Live • Get ticket"
+                : "Get ticket"}
+              <ArrowRight className="h-3.5 w-3.5" />
+            </span>
+          </div>
+        </div>
+      </li>
+    );
+  };
 
   const fieldLabel = `${mono.className} mb-1.5 block text-[11px] uppercase tracking-wider text-black/60`;
   // 16px text on phones stops iOS from zooming into inputs
@@ -323,7 +617,7 @@ export default function HomePage() {
                   <input
                     id="event-search"
                     type="search"
-                    placeholder="Events, artists or venues..."
+                    placeholder="Events, hosts, artists or venues..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className={fieldBase}
@@ -356,6 +650,7 @@ export default function HomePage() {
                       setSearchQuery("");
                       setSelectedCategory("ALL");
                       setSelectedCity("ALL");
+                      setPhaseFilter("ALL");
                     }}
                     className={`${mono.className} flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[4px] border border-black bg-transparent px-4 py-3 text-xs font-bold uppercase tracking-wider transition-colors hover:bg-black hover:text-[#9ee04a]`}
                   >
@@ -425,24 +720,50 @@ export default function HomePage() {
       </section>
 
       {/* Events */}
-      <section className="mx-auto max-w-6xl space-y-6 px-4 pb-16 sm:px-6 sm:pb-20">
-        <div className="flex flex-col gap-3 border-b border-dashed border-white/20 pb-4 sm:flex-row sm:items-end sm:justify-between">
+      <section className="mx-auto max-w-6xl space-y-8 px-4 pb-16 sm:px-6 sm:pb-20">
+        <div className="flex flex-col gap-4 border-b border-dashed border-white/20 pb-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h2 className={`${mono.className} text-xl font-extrabold uppercase tracking-tight sm:text-2xl`}>
-              Upcoming events
+              Discover events
             </h2>
             <p className={`${mono.className} mt-1 text-[11px] text-white/60`}>
               {loading
-                ? "Fetching verified live events..."
-                : `Showing ${filteredEvents.length} verified event${filteredEvents.length === 1 ? "" : "s"}`}
+                ? "Fetching verified events..."
+                : `Showing ${visibleCount} verified event${visibleCount === 1 ? "" : "s"}`}
             </p>
           </div>
-          <span
-            className={`${mono.className} inline-flex w-fit items-center gap-2 border border-[#9ee04a]/50 bg-[#9ee04a]/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#9ee04a]`}
-          >
-            <ShieldCheck className="h-3.5 w-3.5" />
-            Hard capacity protection active
-          </span>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                { id: "ALL", label: `All (${filteredEvents.length})` },
+                {
+                  id: "ACTIVE",
+                  label: `Live & Upcoming (${liveEvents.length + upcomingEvents.length})`,
+                },
+                { id: "COMPLETED", label: `Past (${completedEvents.length})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setPhaseFilter(tab.id)}
+                className={`${mono.className} rounded-[4px] border px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider transition-colors ${
+                  phaseFilter === tab.id
+                    ? "border-[#9ee04a] bg-[#9ee04a] text-black"
+                    : "border-white/20 bg-white/5 text-white/75 hover:border-[#9ee04a]/60"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+            <span
+              className={`${mono.className} hidden sm:inline-flex items-center gap-2 border border-[#9ee04a]/50 bg-[#9ee04a]/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#9ee04a]`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Hard capacity protection active
+            </span>
+          </div>
         </div>
 
         {loading ? (
@@ -450,133 +771,81 @@ export default function HomePage() {
             <div className="slotty-grain flex flex-col items-center justify-center gap-3 bg-[#cbc6c5] px-6 py-14 text-center text-[#0b0b0b]">
               <Loader2 className="h-8 w-8 animate-spin" />
               <p className={`${mono.className} text-xs font-bold uppercase tracking-wider`}>
-                Loading live events from Slotty...
+                Loading events from Slotty...
               </p>
             </div>
           </div>
-        ) : filteredEvents.length === 0 ? (
+        ) : visibleCount === 0 ? (
           <div className="slotty-ticket">
             <div className="slotty-grain space-y-3 bg-[#cbc6c5] px-6 py-14 text-center text-[#0b0b0b]">
               <Ticket className="mx-auto h-10 w-10" strokeWidth={1.5} />
-              <h3 className={`${mono.className} text-base font-extrabold uppercase`}>No events match your search</h3>
-              <p className="text-xs text-black/70">Try a different category, city or keyword.</p>
+              <h3 className={`${mono.className} text-base font-extrabold uppercase`}>
+                {phaseFilter === "COMPLETED"
+                  ? "No past events available yet"
+                  : "No events match your search"}
+              </h3>
+              <p className="text-xs text-black/70">
+                {phaseFilter === "COMPLETED"
+                  ? "No completed events are currently returned by the live catalog."
+                  : "Try a different category, city, host name, or keyword."}
+              </p>
             </div>
           </div>
         ) : (
-          <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredEvents.map((event) => {
-              const totalCap = event.totalCapacity || 0;
-              const sold = event.ticketsSold || 0;
-              const capacityPercent =
-                totalCap > 0 ? Math.min(100, Math.round((sold / totalCap) * 100)) : 0;
-              const soldOut =
-                event.status === "SOLD_OUT" || (totalCap > 0 && capacityPercent >= 100);
-              const lowestPriceMinor = getLowestPriceMinor(event);
-              const chip = dateChip(event.startAt || event.startDate);
-              const categoryLabel = getCategoryLabel(event.category);
-              const venueLabel = event.venue?.name || event.venueName || "Venue TBA";
-              const cityLabel = event.venue?.city || event.city || "Nigeria";
-
-              return (
-                <li
-                  key={event.id}
-                  className="transition-[filter,transform] duration-300 focus-within:[filter:drop-shadow(0_0_2px_#9ee04a)_drop-shadow(0_0_2px_#9ee04a)] motion-reduce:transition-none [@media(hover:hover)]:hover:-translate-y-1 [@media(hover:hover)]:hover:[filter:drop-shadow(0_10px_20px_rgba(158,224,74,0.22))]"
-                >
-                  <Link
-                    href={`/events/${event.slug}`}
-                    className="slotty-card group block bg-[#cbc6c5] text-[#0b0b0b] focus:outline-none"
+          <div className="space-y-12">
+            {showLive && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+                  <h3
+                    className={`${mono.className} flex items-center gap-2 text-base font-extrabold uppercase tracking-tight text-[#9ee04a]`}
                   >
-                    {/* Cover */}
-                    <div className="relative h-[168px] overflow-hidden bg-black">
-                      {event.bannerUrl ? (
-                        <Image
-                          src={event.bannerUrl}
-                          alt={event.title}
-                          fill
-                          unoptimized
-                          className="object-cover transition duration-500 motion-reduce:transition-none [@media(hover:hover)]:grayscale [@media(hover:hover)]:group-hover:scale-105 [@media(hover:hover)]:group-hover:grayscale-0"
-                        />
-                      ) : (
-                        <div
-                          className={`${mono.className} flex h-full w-full items-center justify-center text-xs font-bold uppercase tracking-widest text-white/40`}
-                        >
-                          SLOTTY VERIFIED
-                        </div>
-                      )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/30" />
+                    <span className="h-2 w-2 rounded-full bg-[#9ee04a] animate-pulse" />
+                    Live Now
+                  </h3>
+                  <span className={`${mono.className} text-[11px] text-[#9ee04a]`}>
+                    {liveEvents.length} ongoing
+                  </span>
+                </div>
+                <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                  {liveEvents.map((ev) => renderEventCard(ev, "LIVE"))}
+                </ul>
+              </div>
+            )}
 
-                      <span
-                        className={`${mono.className} absolute left-3 top-3 border border-white/30 bg-black/70 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-white`}
-                      >
-                        {categoryLabel}
-                      </span>
-                      <span
-                        className={`${mono.className} absolute right-3 top-3 border border-black bg-[#9ee04a] px-2.5 py-1 text-[11px] font-extrabold uppercase text-black`}
-                      >
-                        {lowestPriceMinor === 0 ? "Free" : formatNairaFromMinor(lowestPriceMinor)}
-                      </span>
-                      {chip.day && (
-                        <div
-                          className={`${mono.className} absolute bottom-3 left-3 flex items-baseline gap-1.5 bg-black/80 px-2.5 py-1 text-white`}
-                        >
-                          <span className="text-xl font-extrabold leading-none text-[#9ee04a]">{chip.day}</span>
-                          <span className="text-[11px] font-bold tracking-wider">{chip.month}</span>
-                        </div>
-                      )}
-                    </div>
+            {showUpcoming && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+                  <h3 className={`${mono.className} text-base font-extrabold uppercase tracking-tight`}>
+                    Upcoming Events
+                  </h3>
+                  <span className={`${mono.className} text-[11px] text-white/60`}>
+                    {upcomingEvents.length} upcoming
+                  </span>
+                </div>
+                <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                  {upcomingEvents.map((ev) => renderEventCard(ev, "UPCOMING"))}
+                </ul>
+              </div>
+            )}
 
-                    {/* Body */}
-                    <div className="slotty-grain space-y-4 border-t border-dashed border-black/50 p-5">
-                      <h3
-                        className={`${mono.className} line-clamp-1 text-base font-extrabold uppercase tracking-tight sm:text-[17px]`}
-                      >
-                        {event.title}
-                      </h3>
-
-                      <div className="space-y-1.5 text-[13px] font-medium">
-                        <div className="flex items-center gap-2">
-                          <Calendar className="h-3.5 w-3.5 flex-shrink-0" />
-                          <span>{formatEventDateAndTime(event)}</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <MapPin className="h-3.5 w-3.5 flex-shrink-0" />
-                          <span className="line-clamp-1">
-                            {venueLabel}, {cityLabel}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <div className={`${mono.className} flex items-center justify-between text-[10px] font-bold uppercase`}>
-                          <span className="text-black/60">Venue capacity</span>
-                          <span>
-                            {soldOut
-                              ? "Sold out"
-                              : totalCap > 0
-                              ? `${capacityPercent}% claimed`
-                              : "Tickets on sale"}
-                          </span>
-                        </div>
-                        <div className="h-1.5 w-full overflow-hidden bg-black/20">
-                          <div
-                            className="h-full bg-black transition-all duration-300"
-                            style={{ width: `${totalCap > 0 ? capacityPercent : 100}%` }}
-                          />
-                        </div>
-                      </div>
-
-                      <span
-                        className={`${mono.className} flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[4px] border border-black bg-[#9ee04a] py-2.5 text-xs font-bold uppercase tracking-wider transition-colors group-hover:bg-[#b2ee62]`}
-                      >
-                        {soldOut ? "View event" : "Get ticket"}
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </span>
-                    </div>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+            {showCompleted && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+                  <h3
+                    className={`${mono.className} text-base font-extrabold uppercase tracking-tight text-zinc-300`}
+                  >
+                    Completed Events
+                  </h3>
+                  <span className={`${mono.className} text-[11px] text-zinc-400`}>
+                    {completedEvents.length} past
+                  </span>
+                </div>
+                <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                  {completedEvents.map((ev) => renderEventCard(ev, "COMPLETED"))}
+                </ul>
+              </div>
+            )}
+          </div>
         )}
       </section>
 

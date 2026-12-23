@@ -5,6 +5,8 @@ export interface GateAssignmentDto {
   eventTitle?: string;
   eventSlug?: string;
   startsAt?: string;
+  endAt?: string;
+  status?: string;
   venueName?: string;
   role?: string;
   event?: {
@@ -12,6 +14,8 @@ export interface GateAssignmentDto {
     title?: string;
     slug?: string;
     startsAt?: string;
+    endAt?: string;
+    status?: string;
     venueName?: string;
   };
 }

@@ -83,26 +83,43 @@ export interface HomepageBannerDto {
   ctaLabel?: string;
   ctaUrl?: string;
 }
+export interface PublicHostEventSummaryDto {
+  id: string;
+  slug?: string;
+  title: string;
+  startAt?: string;
+  startsAt?: string;
+  endAt?: string;
+  endsAt?: string;
+  status?: string;
+  venueName?: string;
+  venue?: { name?: string; city?: string } | null;
+  city?: string;
+  coverImageUrl?: string;
+  bannerUrl?: string | null;
+  minPriceMinor?: number;
+}
 
 export interface PublicHostProfileDto {
-  id: string;
+  id?: string;
+  hostId?: string;
   displayName?: string;
+  organisationName?: string;
   organizationName?: string;
   bio?: string;
   avatarUrl?: string;
   isVerified?: boolean;
   verificationStatus?: string;
   eventsHostedCount?: number;
-  upcomingEvents?: Array<{
-    id: string;
-    slug?: string;
-    title: string;
-    startsAt?: string;
-    venueName?: string;
-    city?: string;
-    coverImageUrl?: string;
-    minPriceMinor?: number;
-  }>;
+  memberSince?: string;
+  socials?: {
+    instagram?: string | null;
+    twitter?: string | null;
+    tiktok?: string | null;
+    website?: string | null;
+  } | null;
+  upcomingEvents?: PublicHostEventSummaryDto[];
+  pastEvents?: PublicHostEventSummaryDto[];
 }
 
 export interface OnlineAccessDto {

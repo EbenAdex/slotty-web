@@ -25,6 +25,7 @@ import {
 import Image from "next/image";
 import { ReportEventButton } from "@/components/events/ReportEventButton";
 import { HostTrustCard } from "@/components/host/HostTrustCard";
+import { getEffectiveEventStatus, hasEventEnded } from "@/lib/event-expiry";
 
 function generateIdempotencyKey(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -80,6 +81,10 @@ export default function EventDetailAndCheckoutPage() {
 
   const updateQuantity = (ticketTypeId: string, delta: number) => {
     if (!event) return;
+    const status = getEffectiveEventStatus(event);
+    if (status !== "PUBLISHED" || hasEventEnded(event)) {
+      return;
+    }
     const tier = event.ticketTypes.find((t) => t.id === ticketTypeId);
     if (!tier || tier.saleState !== "ON_SALE") return;
 
@@ -124,6 +129,11 @@ export default function EventDetailAndCheckoutPage() {
     e.preventDefault();
     if (!event) return;
     setCheckoutError(null);
+    const status = getEffectiveEventStatus(event);
+    if (status !== "PUBLISHED" || hasEventEnded(event)) {
+      setCheckoutError("Ticket sales are unavailable because this event is no longer active.");
+      return;
+    }
 
     if (selectedItems.length === 0) {
       setCheckoutError("Select at least one ticket pass before proceeding.");
@@ -212,6 +222,13 @@ export default function EventDetailAndCheckoutPage() {
 
   const startDate = new Date(event.startAt);
   const endDate = new Date(event.endAt);
+  const effectiveStatus = getEffectiveEventStatus(event);
+  const eventEnded = hasEventEnded(event);
+  const eventIsAvailable = effectiveStatus === "PUBLISHED" && !eventEnded;
+  const completedBadge =
+    effectiveStatus === "CANCELLED" || effectiveStatus === "SUSPENDED"
+      ? effectiveStatus
+      : "COMPLETED";
 
   return (
     <div className="min-h-screen bg-[#070707] text-white py-8 px-4">
@@ -228,16 +245,16 @@ export default function EventDetailAndCheckoutPage() {
           {/* Left Column: Event Info */}
           <div className="lg:col-span-7 space-y-6">
             {event.bannerUrl && (
-  <div className="aspect-[16/9] w-full rounded-2xl overflow-hidden border border-white/10 bg-[#121212] relative">
-    <Image
-      src={event.bannerUrl}
-      alt={event.title}
-      fill
-      unoptimized
-      className="object-cover"
-    />
-  </div>
-)}
+              <div className="aspect-[16/9] w-full rounded-2xl overflow-hidden border border-white/10 bg-[#121212] relative">
+                <Image
+                  src={event.bannerUrl}
+                  alt={event.title}
+                  fill
+                  unoptimized
+                  className="object-cover"
+                />
+              </div>
+            )}
 
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -246,8 +263,16 @@ export default function EventDetailAndCheckoutPage() {
                     {event.category.name}
                   </span>
                 )}
-                <span className="px-3 py-1 rounded-lg bg-white/10 text-xs font-mono uppercase text-white/80">
-                  {event.status.replace("_", " ")}
+                <span
+                  className={`px-3 py-1 rounded-lg text-xs font-mono uppercase ${
+                    eventEnded
+                      ? "bg-zinc-500/20 border border-zinc-500/40 text-zinc-300"
+                      : effectiveStatus === "CANCELLED" || effectiveStatus === "SUSPENDED"
+                      ? "bg-rose-500/15 border border-rose-500/40 text-rose-300"
+                      : "bg-white/10 text-white/80"
+                  }`}
+                >
+                  {eventEnded ? completedBadge : effectiveStatus.replaceAll("_", " ")}
                 </span>
               </div>
 
@@ -335,6 +360,7 @@ export default function EventDetailAndCheckoutPage() {
                   organisationName={event.hostProfile.organisationName}
                   bio={event.hostProfile.bio}
                   isVerified={event.hostProfile.isVerified}
+                  socials={event.hostProfile.socials}
                 />
               )}
               {event.id && (
@@ -361,11 +387,26 @@ export default function EventDetailAndCheckoutPage() {
               </p>
             </div>
 
+            {!eventIsAvailable && (
+              <div className="rounded-xl border border-zinc-500/40 bg-zinc-500/10 px-4 py-3 text-xs font-mono text-zinc-200">
+                {eventEnded
+                  ? "This event has ended. Ticket sales are now closed."
+                  : effectiveStatus === "CANCELLED"
+                  ? "This event has been cancelled. Ticket sales are closed."
+                  : effectiveStatus === "SUSPENDED"
+                  ? "This event is currently suspended. Ticket sales are paused."
+                  : "Ticket sales are currently unavailable for this event."}
+              </div>
+            )}
+
             {/* Ticket Tiers */}
             <div className="space-y-3">
               {event.ticketTypes.map((tier) => {
-                const qty = quantities[tier.id] || 0;
-                const available = tier.saleState === "ON_SALE" && tier.remaining > 0;
+                const qty = eventIsAvailable ? quantities[tier.id] || 0 : 0;
+                const available =
+                  eventIsAvailable &&
+                  tier.saleState === "ON_SALE" &&
+                  tier.remaining > 0;
 
                 return (
                   <div
@@ -386,7 +427,13 @@ export default function EventDetailAndCheckoutPage() {
                           {tier.priceMinor === 0 ? "FREE" : formatNairaFromMinor(tier.priceMinor)}
                         </p>
                         <p className="text-[11px] font-mono text-white/50">
-                          {available ? `${tier.remaining} remaining` : tier.saleState.replace("_", " ")}
+                          {available
+                            ? `${tier.remaining} remaining`
+                            : eventEnded
+                            ? "Sales Closed"
+                            : !eventIsAvailable
+                            ? "Unavailable"
+                            : tier.saleState.replaceAll("_", " ")}
                         </p>
                       </div>
 
@@ -414,7 +461,15 @@ export default function EventDetailAndCheckoutPage() {
                         </div>
                       ) : (
                         <span className="px-2.5 py-1 rounded bg-white/10 text-[10px] font-mono uppercase text-white/60">
-                          {tier.saleState === "SOLD_OUT" ? "Sold Out" : "Unavailable"}
+                          {eventEnded
+                            ? "Closed"
+                            : effectiveStatus === "CANCELLED"
+                            ? "Cancelled"
+                            : effectiveStatus === "SUSPENDED"
+                            ? "Paused"
+                            : tier.saleState === "SOLD_OUT"
+                            ? "Sold Out"
+                            : "Unavailable"}
                         </span>
                       )}
                     </div>
@@ -424,7 +479,7 @@ export default function EventDetailAndCheckoutPage() {
             </div>
 
             {/* Attendee Details */}
-            {totalTickets > 0 && (
+            {eventIsAvailable && totalTickets > 0 && (
               <div className="space-y-3 pt-2 border-t border-white/10">
                 <h3 className="text-xs font-mono uppercase tracking-wider text-[#9ee04a] font-bold">
                   Ticket Delivery Details
@@ -512,21 +567,40 @@ export default function EventDetailAndCheckoutPage() {
             {/* Summary & Submit */}
             <div className="pt-3 border-t border-white/10 space-y-4">
               <div className="flex items-center justify-between text-xs font-mono">
-                <span className="text-white/60">Selected Passes ({totalTickets})</span>
+                <span className="text-white/60">
+                  Selected Passes ({eventIsAvailable ? totalTickets : 0})
+                </span>
                 <span className="text-lg font-black text-white">
-                  {subtotalMinor === 0 ? "FREE" : formatNairaFromMinor(subtotalMinor)}
+                  {!eventIsAvailable
+                    ? "CLOSED"
+                    : subtotalMinor === 0
+                    ? "FREE"
+                    : formatNairaFromMinor(subtotalMinor)}
                 </span>
               </div>
 
               <button
                 type="submit"
-                disabled={checkingOut || totalTickets === 0}
-                className="w-full py-3.5 rounded-xl bg-[#9ee04a] hover:bg-[#b2ee62] disabled:opacity-50 text-black text-xs font-mono font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
+                disabled={checkingOut || totalTickets === 0 || !eventIsAvailable}
+                className="w-full py-3.5 rounded-xl bg-[#9ee04a] hover:bg-[#b2ee62] disabled:opacity-50 disabled:cursor-not-allowed text-black text-xs font-mono font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
               >
                 {checkingOut ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
                     <span>Reserving Tickets...</span>
+                  </>
+                ) : !eventIsAvailable ? (
+                  <>
+                    <Lock className="h-4 w-4" />
+                    <span>
+                      {eventEnded
+                        ? "Event Ended • Sales Closed"
+                        : effectiveStatus === "CANCELLED"
+                        ? "Event Cancelled • Sales Closed"
+                        : effectiveStatus === "SUSPENDED"
+                        ? "Event Suspended"
+                        : "Ticket Sales Unavailable"}
+                    </span>
                   </>
                 ) : (
                   <>

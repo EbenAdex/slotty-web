@@ -12,7 +12,7 @@ import {
 import { useAdminConsole } from "@/components/admin/AdminContext";
 import { getSlaCountdown, maskEmail } from "@/components/admin/admin-types";
 import { DetailDrawer } from "@/components/admin/AdminModals";
-import { MockTag, StatusBadge, TicketCard } from "@/components/admin/TicketCard";
+import { StatusBadge, TicketCard } from "@/components/admin/TicketCard";
 
 interface ComplaintRecord {
   id: string;
@@ -199,7 +199,6 @@ export default function AdminSupportPage() {
           </p>
           <div className="mt-1 flex flex-wrap items-center gap-2.5">
             <h1 className="font-mono text-2xl font-black uppercase">Support &amp; Complaints</h1>
-            <MockTag label="Support Endpoint Needed" />
           </div>
         </div>
 

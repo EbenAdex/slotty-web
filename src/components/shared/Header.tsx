@@ -289,7 +289,7 @@ export function Header() {
               href="/dashboard/settlements"
               className="block rounded-lg px-3 py-2 text-xs font-mono uppercase tracking-wider text-white/75 hover:bg-white/10 hover:text-[#9ee04a]"
             >
-              NIBSS Payout Manager
+              Earnings & Sales
             </Link>
             <Link
               href="/contact"

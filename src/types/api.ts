@@ -151,6 +151,12 @@ export interface EventDetailDto extends EventSummaryDto {
     avatarUrl?: string;
     isVerified: boolean;
     memberSince: string;
+    socials?: {
+      instagram?: string | null;
+      twitter?: string | null;
+      tiktok?: string | null;
+      website?: string | null;
+    } | null;
   };
 }
 
@@ -454,6 +460,16 @@ export interface AdminDashboardDto {
   grossSalesMinor: number;
   slottyFeeRevenueMinor: number;
   refundedMinor: number;
+  issuedRefundsMinor: number;
+  soldOutEvents: number;
+  anonymousVisitorsTotal: number;
+  dailySeries: {
+    date: string;
+    grossSalesMinor: number;
+    feeRevenueMinor: number;
+    ordersPaid: number;
+    newSignups: number;
+  }[];
   pending: {
     capacityRequests: number;
     hostVerifications: number;
@@ -461,6 +477,10 @@ export interface AdminDashboardDto {
     refundRequests: number;
     approvals: number;
     dataRequests: number;
+    disputesAwaitingEvidence: number;
+    breachesAwaitingNdpc: number;
+    newComplaints: number;
+    newContactMessages: number;
   };
 }
 

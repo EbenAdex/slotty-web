@@ -202,8 +202,8 @@ export function Footer() {
                 <h4 className={label}>Organizers</h4>
                 <ul className="space-y-1.5">
                   <li><Link href="/dashboard" className={linkClass}>Host Dashboard</Link></li>
-                  <li><Link href="/dashboard/analytics" className={linkClass}>Sales &amp; Analytics</Link></li>
-                  <li><Link href="/dashboard/settlements" className={linkClass}>NIBSS Payout Manager</Link></li>                
+                  <li><Link href="/dashboard/analytics" className={linkClass}>Profit &amp; Analytics</Link></li>
+                  <li><Link href="/dashboard/settlements" className={linkClass}>Earnings & Sales</Link></li>                
                   </ul>
               </div>
               <div className="col-span-2 sm:col-span-1">

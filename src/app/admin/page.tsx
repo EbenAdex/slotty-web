@@ -17,22 +17,7 @@ import {
 import { apiRequest, ApiError } from "@/lib/api-client";
 import { formatNairaFromMinor } from "@/types/api";
 import { useAdminConsole } from "@/components/admin/AdminContext";
-import { MockTag, StatusBadge, TicketCard } from "@/components/admin/TicketCard";
-
-// 30-day trend series (simulated daily curve anchored to live platform totals)
-const THIRTY_DAY_SERIES = [
-  { day: "D-29", sales: 12000, signups: 4 },
-  { day: "D-26", sales: 18500, signups: 6 },
-  { day: "D-23", sales: 9000, signups: 3 },
-  { day: "D-20", sales: 32000, signups: 9 },
-  { day: "D-17", sales: 27500, signups: 7 },
-  { day: "D-14", sales: 45000, signups: 12 },
-  { day: "D-11", sales: 38000, signups: 8 },
-  { day: "D-8", sales: 51000, signups: 14 },
-  { day: "D-5", sales: 41000, signups: 11 },
-  { day: "D-2", sales: 64000, signups: 16 },
-  { day: "Today", sales: 72000, signups: 19 },
-];
+import { StatusBadge, TicketCard } from "@/components/admin/TicketCard";
 
 export default function AdminOverviewPage() {
   const {
@@ -74,7 +59,11 @@ export default function AdminOverviewPage() {
     .filter((r) => r.status === "APPROVED" || r.status === "PROCESSED")
     .reduce((acc, r) => acc + (r.amountMinor || 0), 0);
 
-  const maxChartSales = Math.max(...THIRTY_DAY_SERIES.map((d) => d.sales), 1);
+  const dailySeries = dashboard?.dailySeries ?? [];
+  const maxChartSales = Math.max(
+    ...dailySeries.map((point) => point.grossSalesMinor),
+    1
+  );
 
   const handleQuickDecision = (
     item: (typeof todoItems)[number],
@@ -327,23 +316,33 @@ export default function AdminOverviewPage() {
               </h2>
               <p className="text-xs text-white/60">Daily GMV velocity vs. new account registrations</p>
             </div>
-            <MockTag label="Trend Preview" />
           </div>
 
           <div className="flex h-48 items-end gap-2 pt-4" role="img" aria-label="30-day sales and sign-ups bar chart">
-            {THIRTY_DAY_SERIES.map((point) => {
-              const heightPct = Math.max(12, Math.round((point.sales / maxChartSales) * 100));
+            {dailySeries.length === 0 ? (
+              <div className="flex h-32 w-full items-center justify-center font-mono text-xs text-white/50">
+                No daily dashboard data available
+              </div>
+            ) : dailySeries.map((point) => {
+              const heightPct = Math.max(
+                12,
+                Math.round((point.grossSalesMinor / maxChartSales) * 100)
+              );
+              const dayLabel = new Date(`${point.date}T00:00:00`).toLocaleDateString(
+                "en-NG",
+                { day: "numeric", month: "short" }
+              );
               return (
-                <div key={point.day} className="flex flex-1 flex-col items-center gap-1.5">
-                  <span className="font-mono text-[9px] text-[#9ee04a]">+{point.signups}</span>
+                <div key={point.date} className="flex flex-1 flex-col items-center gap-1.5">
+                  <span className="font-mono text-[9px] text-[#9ee04a]">+{point.newSignups}</span>
                   <div className="flex h-32 w-full items-end rounded-t-md bg-white/5 p-0.5">
                     <div
                       style={{ height: `${heightPct}%` }}
-                      title={`${point.day}: ₦${point.sales.toLocaleString()} • ${point.signups} sign-ups`}
+                      title={`${dayLabel}: ${formatNairaFromMinor(point.grossSalesMinor)} • ${point.newSignups} sign-ups`}
                       className="w-full rounded-t bg-[#9ee04a] transition-all"
                     />
                   </div>
-                  <span className="font-mono text-[9px] text-white/50">{point.day}</span>
+                  <span className="font-mono text-[9px] text-white/50">{dayLabel}</span>
                 </div>
               );
             })}

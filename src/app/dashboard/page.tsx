@@ -31,9 +31,13 @@ import {
   formatNairaFromMinor,
 } from "@/types/api";
 import { getEffectiveEventStatus, getEffectiveTicketStatus } from "@/lib/event-expiry";
+import { SlottyVerifiedBadge } from "@/components/shared/SlottyVerifiedBadge";
+import { useQueryClient } from "@tanstack/react-query";
+import { normalizeSocialPayload } from "@/lib/socials";
 
 export default function HostDashboardPage() {
   const { user, isLoading: authLoading, refreshUser } = useAuth();
+  const queryClient = useQueryClient();
 
   const [tab, setTab] = useState<"OVERVIEW" | "ATTENDEES" | "GATE_STAFF" | "PAYOUTS">("OVERVIEW");
 
@@ -63,6 +67,10 @@ export default function HostDashboardPage() {
   const [bankCode, setBankCode] = useState("");
   const [accountNumber, setAccountNumber] = useState("");
   const [legalName, setLegalName] = useState("");
+  const [verificationInstagram, setVerificationInstagram] = useState("");
+  const [verificationTwitter, setVerificationTwitter] = useState("");
+  const [verificationTiktok, setVerificationTiktok] = useState("");
+  const [verificationWebsite, setVerificationWebsite] = useState("");
   const [payoutAmountNaira, setPayoutAmountNaira] = useState("");
 
   const [loading, setLoading] = useState(true);
@@ -108,6 +116,15 @@ export default function HostDashboardPage() {
       setLoading(false);
     }
   }, [authLoading, user, loadBaseDashboard]);
+
+  useEffect(() => {
+    const socials = user?.hostProfile?.socials;
+    if (!socials) return;
+    setVerificationInstagram((current) => current || socials.instagram || "");
+    setVerificationTwitter((current) => current || socials.twitter || "");
+    setVerificationTiktok((current) => current || socials.tiktok || "");
+    setVerificationWebsite((current) => current || socials.website || "");
+  }, [user]);
 
   const loadSelectedEventDetails = useCallback(async () => {
     if (!selectedEventId || !user) return;
@@ -228,10 +245,23 @@ export default function HostDashboardPage() {
     try {
       await apiRequest("/api/v1/hosts/me/verification", {
         method: "POST",
-        body: { legalName: legalName.trim() },
+        body: {
+          legalName: legalName.trim(),
+          socials: normalizeSocialPayload({
+            instagram: verificationInstagram,
+            twitter: verificationTwitter,
+            tiktok: verificationTiktok,
+            website: verificationWebsite,
+          }),
+        },
       });
       setLegalName("");
       await refreshUser();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["auth"] }),
+        queryClient.invalidateQueries({ queryKey: ["hosts"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+      ]);
       setBannerMsg("Legal identity submitted for verified badge review.");
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : "Verification submission failed.");
@@ -310,7 +340,17 @@ export default function HostDashboardPage() {
             <p className="text-xs font-mono uppercase tracking-widest text-[#9ee04a]">
               Organizer Telemetry &amp; Settlement
             </p>
-            <h1 className="text-3xl font-black tracking-tight mt-1">Host Dashboard</h1>
+            <div className="mt-1 flex flex-wrap items-center gap-2.5">
+              <h1 className="text-3xl font-black tracking-tight">
+                {user.hostProfile?.displayName || user.fullName || "Host Dashboard"}
+              </h1>
+              {user.hostProfile && (
+                <SlottyVerifiedBadge
+                  variant="tag"
+                  status={user.hostProfile.isVerified ? "verified" : "pending"}
+                />
+              )}
+            </div>
           </div>
 
           <Link
@@ -711,6 +751,36 @@ export default function HostDashboardPage() {
                   placeholder="Full Legal Name (as on BVN / Bank Account)"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white"
                 />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input
+                    type="text"
+                    value={verificationInstagram}
+                    onChange={(e) => setVerificationInstagram(e.target.value)}
+                    placeholder="Instagram (@handle)"
+                    className="w-full rounded-xl border border-white/15 bg-[#161616] px-3.5 py-2 text-xs font-mono text-white"
+                  />
+                  <input
+                    type="text"
+                    value={verificationTwitter}
+                    onChange={(e) => setVerificationTwitter(e.target.value)}
+                    placeholder="X / Twitter (@handle)"
+                    className="w-full rounded-xl border border-white/15 bg-[#161616] px-3.5 py-2 text-xs font-mono text-white"
+                  />
+                  <input
+                    type="text"
+                    value={verificationTiktok}
+                    onChange={(e) => setVerificationTiktok(e.target.value)}
+                    placeholder="TikTok (@handle)"
+                    className="w-full rounded-xl border border-white/15 bg-[#161616] px-3.5 py-2 text-xs font-mono text-white"
+                  />
+                  <input
+                    type="text"
+                    value={verificationWebsite}
+                    onChange={(e) => setVerificationWebsite(e.target.value)}
+                    placeholder="Website (https://...)"
+                    className="w-full rounded-xl border border-white/15 bg-[#161616] px-3.5 py-2 text-xs font-mono text-white"
+                  />
+                </div>
                 <button
                   type="submit"
                   className="px-5 py-2.5 rounded-xl bg-white text-black hover:bg-[#9ee04a] text-xs font-mono font-extrabold uppercase"

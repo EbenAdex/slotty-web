@@ -19,6 +19,8 @@ import {
   Loader2,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
+import { useAuth } from "@/components/shared/AuthProvider";
+import { SlottyVerifiedBadge } from "@/components/shared/SlottyVerifiedBadge";
 import { formatNairaFromMinor } from "@/types/api";
 import { HomeBanners } from "@/components/HomeBanners";
 import {
@@ -205,6 +207,7 @@ function getLowestPriceMinor(event: LiveEventListItem): number {
 }
 
 export default function HomePage() {
+  const { user, isLoading: authLoading } = useAuth();
   const [events, setEvents] = useState<LiveEventListItem[]>([]);
   const [cities, setCities] = useState<string[]>(DEFAULT_CITIES);
   const [loading, setLoading] = useState(true);
@@ -460,6 +463,9 @@ export default function HomePage() {
                     title={`View ${hostLabel}'s profile`}
                   >
                     {hostLabel}
+                    {event.host?.isVerified && (
+                      <SlottyVerifiedBadge variant="icon" size="sm" className="ml-1" />
+                    )}
                   </Link>
                 ) : (
                   <span
@@ -663,6 +669,7 @@ export default function HomePage() {
           </div>
 
           {/* Host fast-track */}
+          {!authLoading && !user?.hostProfile && !user?.roles?.includes("HOST") && (
           <div className="mt-6 flex flex-col gap-4 border border-dashed border-[#9ee04a]/60 bg-black/60 p-5 backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1.5">
               <div className={`${mono.className} flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#9ee04a]`}>
@@ -682,6 +689,7 @@ export default function HomePage() {
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
+          )}
         </div>
       </section>
 

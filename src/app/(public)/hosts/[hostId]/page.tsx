@@ -4,7 +4,6 @@ import { useEffect, useState, useMemo } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
-  BadgeCheck,
   Calendar,
   MapPin,
   Loader2,
@@ -13,6 +12,7 @@ import {
   ArrowLeft,
   Globe,
   ExternalLink,
+  Music2,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
 import {
@@ -28,26 +28,11 @@ import {
   resolveStartAt,
   type EventLifecyclePhase,
 } from "@/lib/event-expiry";
-
-function formatSocialUrl(
-  platform: "instagram" | "twitter" | "tiktok",
-  handle: string
-): string | null {
-  const clean = handle.trim().replace(/^@/, "");
-  if (!clean) return null;
-  if (clean.startsWith("http://") || clean.startsWith("https://")) return clean;
-  if (platform === "instagram") return `https://instagram.com/${clean}`;
-  if (platform === "twitter") return `https://x.com/${clean}`;
-  return `https://tiktok.com/@${clean}`;
-}
-
-function formatWebsiteUrl(url: string): string | null {
-  const clean = url.trim();
-  if (!clean) return null;
-  if (clean.startsWith("http://") || clean.startsWith("https://")) return clean;
-  if (/^[a-z]+:/i.test(clean)) return null;
-  return `https://${clean}`;
-}
+import { SlottyVerifiedBadge } from "@/components/shared/SlottyVerifiedBadge";
+import {
+  normalizeSocialUrl,
+  normalizeWebsiteUrl,
+} from "@/lib/socials";
 
 function toMs(iso?: string | null, fallback = Number.POSITIVE_INFINITY): number {
   if (!iso) return fallback;
@@ -174,9 +159,6 @@ export default function PublicHostProfilePage() {
   const orgName = profile.organisationName || profile.organizationName || "";
   const hostName = profile.displayName || orgName || "Slotty Host";
   const showOrgSubtitle = Boolean(orgName && orgName.toLowerCase() !== hostName.toLowerCase());
-  const verified =
-    Boolean(profile.isVerified) ||
-    (profile.verificationStatus || "").toUpperCase() === "VERIFIED";
   const memberSinceMs = profile.memberSince ? Date.parse(profile.memberSince) : NaN;
   const displayedEventsCount =
     typeof profile.eventsHostedCount === "number"
@@ -184,15 +166,15 @@ export default function PublicHostProfilePage() {
       : totalMergedCount;
 
   const igUrl = profile.socials?.instagram
-    ? formatSocialUrl("instagram", profile.socials.instagram)
+    ? normalizeSocialUrl("instagram", profile.socials.instagram)
     : null;
   const xUrl = profile.socials?.twitter
-    ? formatSocialUrl("twitter", profile.socials.twitter)
+    ? normalizeSocialUrl("twitter", profile.socials.twitter)
     : null;
   const tiktokUrl = profile.socials?.tiktok
-    ? formatSocialUrl("tiktok", profile.socials.tiktok)
+    ? normalizeSocialUrl("tiktok", profile.socials.tiktok)
     : null;
-  const webUrl = profile.socials?.website ? formatWebsiteUrl(profile.socials.website) : null;
+  const webUrl = normalizeWebsiteUrl(profile.socials?.website);
   const hasSocials = Boolean(igUrl || xUrl || tiktokUrl || webUrl);
 
   const renderHostEventCard = (
@@ -376,12 +358,11 @@ export default function PublicHostProfilePage() {
           <div className="space-y-2 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl sm:text-3xl font-black tracking-tight">{hostName}</h1>
-              {verified && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#9ee04a]/40 bg-[#9ee04a]/15 px-2.5 py-0.5 text-[11px] font-mono font-bold uppercase text-[#9ee04a]">
-                  <BadgeCheck className="h-3.5 w-3.5" />
-                  <span>Verified Host</span>
-                </span>
-              )}
+              <SlottyVerifiedBadge
+                variant="tag"
+                size="sm"
+                status={profile.isVerified === true ? "verified" : "unverified"}
+              />
             </div>
 
             {showOrgSubtitle && (
@@ -410,7 +391,7 @@ export default function PublicHostProfilePage() {
               )}
             </div>
 
-            {hasSocials && (
+            {hasSocials ? (
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 {igUrl && (
                   <a
@@ -419,6 +400,7 @@ export default function PublicHostProfilePage() {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#161616] hover:border-[#9ee04a] px-3 py-1.5 text-xs font-mono text-white/85 hover:text-[#9ee04a]"
                   >
+                    <ExternalLink className="h-3 w-3" />
                     <span>Instagram</span>
                     <ExternalLink className="h-3 w-3" />
                   </a>
@@ -430,6 +412,7 @@ export default function PublicHostProfilePage() {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#161616] hover:border-[#9ee04a] px-3 py-1.5 text-xs font-mono text-white/85 hover:text-[#9ee04a]"
                   >
+                    <ExternalLink className="h-3 w-3" />
                     <span>X</span>
                     <ExternalLink className="h-3 w-3" />
                   </a>
@@ -441,6 +424,7 @@ export default function PublicHostProfilePage() {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#161616] hover:border-[#9ee04a] px-3 py-1.5 text-xs font-mono text-white/85 hover:text-[#9ee04a]"
                   >
+                    <Music2 className="h-3 w-3" />
                     <span>TikTok</span>
                     <ExternalLink className="h-3 w-3" />
                   </a>
@@ -457,6 +441,10 @@ export default function PublicHostProfilePage() {
                   </a>
                 )}
               </div>
+            ) : (
+              <p className="pt-1 text-xs font-mono text-white/40">
+                No social links added yet
+              </p>
             )}
           </div>
         </div>

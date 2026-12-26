@@ -15,6 +15,13 @@ import { downloadProtectedFile } from "@/lib/download-file";
 import { PhoneVerificationCard } from "@/components/auth/PhoneVerificationCard";
 import { HostBankGuard } from "@/components/host/HostBankGuard";
 import { ActiveSessionsPanel } from "@/components/ActiveSessionsPanel";
+import { useAuth } from "@/components/shared/AuthProvider";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  normalizeSocialPayload,
+  normalizeSocialUrl,
+  normalizeWebsiteUrl,
+} from "@/lib/socials";
 
 interface SocialsPayload {
   instagram?: string | null;
@@ -48,7 +55,30 @@ interface DataRequestDto {
   createdAt?: string;
 }
 
+function validateSocialInputs(socials: {
+  instagram: string;
+  twitter: string;
+  tiktok: string;
+  website: string;
+}): string | null {
+  if (socials.instagram.trim() && !normalizeSocialUrl("instagram", socials.instagram)) {
+    return "Enter a valid Instagram handle or http(s) profile URL.";
+  }
+  if (socials.twitter.trim() && !normalizeSocialUrl("twitter", socials.twitter)) {
+    return "Enter a valid X/Twitter handle or http(s) profile URL.";
+  }
+  if (socials.tiktok.trim() && !normalizeSocialUrl("tiktok", socials.tiktok)) {
+    return "Enter a valid TikTok handle or http(s) profile URL.";
+  }
+  if (socials.website.trim() && !normalizeWebsiteUrl(socials.website)) {
+    return "Enter a valid Website URL using http:// or https://.";
+  }
+  return null;
+}
+
 export default function SettingsPage() {
+  const { refreshUser } = useAuth();
+  const queryClient = useQueryClient();
   const [loading, setLoading] = useState(true);
 
   // User Profile State
@@ -130,20 +160,37 @@ export default function SettingsPage() {
     e.preventDefault();
     setUserErr(null);
     setUserMsg(null);
+    const validationError = validateSocialInputs({
+      instagram: userInstagram,
+      twitter: userTwitter,
+      tiktok: userTiktok,
+      website: userWebsite,
+    });
+    if (validationError) {
+      setUserErr(validationError);
+      return;
+    }
     setSavingUser(true);
     try {
       await apiRequest("/api/v1/users/me", {
         method: "PATCH",
         body: {
           fullName: fullName.trim(),
-          socials: {
-            instagram: userInstagram.trim(),
-            twitter: userTwitter.trim(),
-            tiktok: userTiktok.trim(),
-            website: userWebsite.trim(),
-          },
+          socials: normalizeSocialPayload({
+            instagram: userInstagram,
+            twitter: userTwitter,
+            tiktok: userTiktok,
+            website: userWebsite,
+          }),
         },
       });
+      await refreshUser();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["auth"] }),
+        queryClient.invalidateQueries({ queryKey: ["hosts"] }),
+        queryClient.invalidateQueries({ queryKey: ["hosts", "public"] }),
+        queryClient.invalidateQueries({ queryKey: ["events"] }),
+      ]);
       setUserMsg("Profile details and social handles updated.");
     } catch (err) {
       setUserErr(err instanceof ApiError ? err.message : "Could not update profile.");
@@ -156,6 +203,16 @@ export default function SettingsPage() {
     e.preventDefault();
     setHostErr(null);
     setHostMsg(null);
+    const validationError = validateSocialInputs({
+      instagram: hostInstagram,
+      twitter: hostTwitter,
+      tiktok: hostTiktok,
+      website: hostWebsite,
+    });
+    if (validationError) {
+      setHostErr(validationError);
+      return;
+    }
     setSavingHost(true);
     try {
       await apiRequest("/api/v1/hosts/me", {
@@ -164,14 +221,21 @@ export default function SettingsPage() {
           displayName: displayName.trim(),
           organisationName: organisationName.trim() || undefined,
           bio: bio.trim() || undefined,
-          socials: {
-            instagram: hostInstagram.trim(),
-            twitter: hostTwitter.trim(),
-            tiktok: hostTiktok.trim(),
-            website: hostWebsite.trim(),
-          },
+          socials: normalizeSocialPayload({
+            instagram: hostInstagram,
+            twitter: hostTwitter,
+            tiktok: hostTiktok,
+            website: hostWebsite,
+          }),
         },
       });
+      await refreshUser();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["auth"] }),
+        queryClient.invalidateQueries({ queryKey: ["hosts"] }),
+        queryClient.invalidateQueries({ queryKey: ["hosts", "public"] }),
+        queryClient.invalidateQueries({ queryKey: ["events"] }),
+      ]);
       setHostMsg("Public organizer profile and verification socials updated.");
     } catch (err) {
       setHostErr(err instanceof ApiError ? err.message : "Could not update host profile.");

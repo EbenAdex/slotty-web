@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   KeyRound,
@@ -16,6 +16,10 @@ import {
   resetPasswordWithCode,
 } from "@/lib/slotty-auth-security";
 import { ApiError } from "@/lib/api-client";
+import {
+  getRememberedIdentifier,
+  saveRememberedIdentifier,
+} from "@/lib/remember-login";
 
 export default function ForgotPasswordPage() {
   const [step, setStep] = useState<"request" | "confirm" | "done">("request");
@@ -27,6 +31,11 @@ export default function ForgotPasswordPage() {
   const [submitting, setSubmitting] = useState(false);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const remembered = getRememberedIdentifier();
+    if (remembered) setEmail(remembered);
+  }, []);
 
   const handleRequestCode = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,6 +74,7 @@ export default function ForgotPasswordPage() {
         code,
         newPassword,
       });
+      if (email.includes("@")) saveRememberedIdentifier(email);
       setStep("done");
     } catch (err) {
       setError(
@@ -115,7 +125,7 @@ export default function ForgotPasswordPage() {
         )}
 
         {step === "request" && (
-          <form onSubmit={handleRequestCode} className="space-y-4">
+          <form method="post" onSubmit={handleRequestCode} className="space-y-4">
             <div>
               <label className="block text-xs font-mono text-white/75 mb-1">
                 Account Email *
@@ -123,7 +133,10 @@ export default function ForgotPasswordPage() {
               <div className="relative">
                 <Mail className="h-4 w-4 text-white/40 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
+                  id="reset-email"
+                  name="username"
                   type="email"
+                  autoComplete="username"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -144,13 +157,17 @@ export default function ForgotPasswordPage() {
         )}
 
         {step === "confirm" && (
-          <form onSubmit={handleConfirmReset} className="space-y-4">
+          <form method="post" onSubmit={handleConfirmReset} className="space-y-4">
             <div>
               <label className="block text-xs font-mono text-white/75 mb-1">
                 Recovery Code *
               </label>
               <input
+                id="reset-one-time-code"
+                name="one-time-code"
                 type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
                 required
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
@@ -165,7 +182,10 @@ export default function ForgotPasswordPage() {
               </label>
               <div className="relative">
                 <input
+                  id="reset-new-password"
+                  name="new-password"
                   type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
                   required
                   minLength={8}
                   value={newPassword}

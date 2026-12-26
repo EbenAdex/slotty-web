@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { Search, Calendar, MapPin, ArrowRight, Loader2 } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
+import { SlottyVerifiedBadge } from "@/components/shared/SlottyVerifiedBadge";
 import {
   getEffectiveEventStatus,
   getEventLifecyclePhase,
@@ -35,6 +36,7 @@ interface DirectoryEvent {
     hostId?: string;
     displayName?: string | null;
     organisationName?: string | null;
+    isVerified?: boolean;
   } | null;
 }
 
@@ -172,6 +174,9 @@ function DirectoryEventCard({
                     title={`View ${hostLabel}'s profile`}
                   >
                     {hostLabel}
+                    {ev.host?.isVerified && (
+                      <SlottyVerifiedBadge variant="icon" size="sm" className="ml-1" />
+                    )}
                   </Link>
                 ) : (
                   <span

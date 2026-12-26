@@ -5,6 +5,12 @@ const withBundleAnalyzer = bundleAnalyzer({
   enabled: process.env.ANALYZE === "true",
 });
 
+const apiOrigin = (
+  process.env.BACKEND_URL || "https://slotty-web.onrender.com"
+)
+  .replace(/\/+$/, "")
+  .replace(/\/api\/v1$/, "");
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   images: {
@@ -14,6 +20,14 @@ const nextConfig: NextConfig = {
         hostname: "images.unsplash.com",
       },
     ],
+  },
+  async rewrites() {
+    return [
+      {
+        source: "/api/v1/:path*",
+        destination: `${apiOrigin}/api/v1/:path*`,
+      },
+    ];
   },
 };
 

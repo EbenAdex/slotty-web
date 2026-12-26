@@ -22,6 +22,11 @@ import { Logo } from "@/components/Logo";
 import { GoogleSignInButton } from "@/components/GoogleSignInButton";
 import { useAuth } from "@/components/shared/AuthProvider";
 import { apiRequest, ApiError, getStoredTokens, setStoredTokens } from "@/lib/api-client";
+import {
+  clearRememberedIdentifier,
+  getRememberedIdentifier,
+  saveRememberedIdentifier,
+} from "@/lib/remember-login";
 
 function AuthPageContent() {
   const router = useRouter();
@@ -52,6 +57,8 @@ function AuthPageContent() {
   const [loginIdentifier, setLoginIdentifier] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginOtp, setLoginOtp] = useState("");
+  const [rememberIdentifier, setRememberIdentifier] = useState(true);
+  const [hasRememberedId, setHasRememberedId] = useState(false);
 
   // Secret Admin fields
   const [adminIdentifier, setAdminIdentifier] = useState("");
@@ -73,6 +80,14 @@ function AuthPageContent() {
     if (requested === "signin") setMode("SIGNIN");
     if (requested === "signup") setMode("SIGNUP");
   }, [searchParams]);
+
+  useEffect(() => {
+    const saved = getRememberedIdentifier();
+    setHasRememberedId(Boolean(saved));
+    if (saved) {
+      setLoginIdentifier((prev) => prev || saved);
+    }
+  }, []);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -162,6 +177,13 @@ function AuthPageContent() {
         code: otpInput.trim(),
         pendingCompanyName: companyName.trim() || undefined,
       });
+      if (rememberIdentifier) {
+        saveRememberedIdentifier(email.trim());
+        setHasRememberedId(true);
+      } else {
+        clearRememberedIdentifier();
+        setHasRememberedId(false);
+      }
       router.push("/");
       router.refresh();
     } catch (err) {
@@ -177,6 +199,13 @@ function AuthPageContent() {
     setSubmitting(true);
     try {
       await loginWithPassword(loginIdentifier, loginPassword);
+      if (rememberIdentifier) {
+        saveRememberedIdentifier(loginIdentifier);
+        setHasRememberedId(true);
+      } else {
+        clearRememberedIdentifier();
+        setHasRememberedId(false);
+      }
       router.push("/");
       router.refresh();
     } catch (err) {
@@ -212,6 +241,13 @@ function AuthPageContent() {
         identifier: loginIdentifier,
         code: loginOtp,
       });
+      if (rememberIdentifier) {
+        saveRememberedIdentifier(loginIdentifier);
+        setHasRememberedId(true);
+      } else {
+        clearRememberedIdentifier();
+        setHasRememberedId(false);
+      }
       router.push("/");
       router.refresh();
     } catch (err) {
@@ -389,7 +425,11 @@ function AuthPageContent() {
                 Authenticator TOTP Code (6 Digits)
               </label>
               <input
+                id="signup-one-time-code"
+                name="one-time-code"
                 type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
                 maxLength={6}
                 value={adminTotp}
                 onChange={(e) => setAdminTotp(e.target.value.replace(/\D/g, ""))}
@@ -474,7 +514,10 @@ function AuthPageContent() {
               <div className="relative">
                 <Lock className="h-4 w-4 text-white/40 absolute left-3.5 top-3" />
                 <input
+                  id="signup-password"
+                  name="new-password"
                   type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
                   required
                   minLength={8}
                   value={password}
@@ -500,7 +543,10 @@ function AuthPageContent() {
               <div className="relative">
                 <Lock className="h-4 w-4 text-white/40 absolute left-3.5 top-3" />
                 <input
+                  id="signup-confirm-password"
+                  name="confirm-password"
                   type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
                   required
                   minLength={8}
                   value={confirmPassword}
@@ -636,7 +682,7 @@ function AuthPageContent() {
             </div>
 
             {signinMethod === "PASSWORD" ? (
-              <form onSubmit={handlePasswordSignIn} className="space-y-4">
+              <form method="post" onSubmit={handlePasswordSignIn} className="space-y-4">
                 <div>
                   <label className="block text-xs font-mono font-bold text-white mb-1.5">
                     Email or Phone Number
@@ -644,7 +690,10 @@ function AuthPageContent() {
                   <div className="relative">
                     <Mail className="h-4 w-4 text-white/40 absolute left-3.5 top-3" />
                     <input
+                      id="login-username"
+                      name="username"
                       type="text"
+                      autoComplete="username"
                       required
                       value={loginIdentifier}
                       onChange={(e) => setLoginIdentifier(e.target.value)}
@@ -669,7 +718,10 @@ function AuthPageContent() {
                   <div className="relative">
                     <Lock className="h-4 w-4 text-white/40 absolute left-3.5 top-3" />
                     <input
+                      id="login-password"
+                      name="password"
                       type={showPassword ? "text" : "password"}
+                      autoComplete="current-password"
                       required
                       value={loginPassword}
                       onChange={(e) => setLoginPassword(e.target.value)}
@@ -687,6 +739,39 @@ function AuthPageContent() {
                   </div>
                 </div>
 
+                <div className="flex items-center justify-between gap-3 text-xs font-mono">
+                  <label className="inline-flex items-center gap-2 text-white/70">
+                    <input
+                      type="checkbox"
+                      checked={rememberIdentifier}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setRememberIdentifier(checked);
+                        if (!checked) {
+                          clearRememberedIdentifier();
+                          setHasRememberedId(false);
+                        }
+                      }}
+                      className="h-4 w-4 accent-[#9ee04a]"
+                    />
+                    <span>Remember my email/phone</span>
+                  </label>
+                  {hasRememberedId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearRememberedIdentifier();
+                        setHasRememberedId(false);
+                        setLoginIdentifier("");
+                        setRememberIdentifier(true);
+                      }}
+                      className="text-white/50 hover:text-[#9ee04a] underline"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+
                 <button
                   type="submit"
                   disabled={submitting}
@@ -696,7 +781,7 @@ function AuthPageContent() {
                 </button>
               </form>
             ) : !otpSent ? (
-              <form onSubmit={handleRequestLoginOtp} className="space-y-4">
+              <form method="post" onSubmit={handleRequestLoginOtp} className="space-y-4">
                 <div>
                   <label className="block text-xs font-mono font-bold text-white mb-1.5">
                     Email or Nigerian Phone Number
@@ -704,7 +789,10 @@ function AuthPageContent() {
                   <div className="relative">
                     <Mail className="h-4 w-4 text-white/40 absolute left-3.5 top-3" />
                     <input
+                      id="otp-login-username"
+                      name="username"
                       type="text"
+                      autoComplete="username"
                       required
                       value={loginIdentifier}
                       onChange={(e) => setLoginIdentifier(e.target.value)}
@@ -723,7 +811,7 @@ function AuthPageContent() {
                 </button>
               </form>
             ) : (
-              <form onSubmit={handleVerifyLoginOtp} className="space-y-4">
+              <form method="post" onSubmit={handleVerifyLoginOtp} className="space-y-4">
                 <div>
                   <label className="block text-xs font-mono font-bold text-white mb-1.5">
                     Enter 6-Digit Sign-In Code
@@ -731,7 +819,11 @@ function AuthPageContent() {
                   <div className="relative">
                     <KeyRound className="h-4 w-4 text-white/40 absolute left-3.5 top-3" />
                     <input
+                      id="login-one-time-code"
+                      name="one-time-code"
                       type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
                       maxLength={6}
                       required
                       value={loginOtp}

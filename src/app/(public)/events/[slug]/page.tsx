@@ -6,7 +6,6 @@ import Link from "next/link";
 import {
   Calendar,
   MapPin,
-  BadgeCheck,
   ShieldCheck,
   Minus,
   Plus,
@@ -25,6 +24,7 @@ import {
 import Image from "next/image";
 import { ReportEventButton } from "@/components/events/ReportEventButton";
 import { HostTrustCard } from "@/components/host/HostTrustCard";
+import { SlottyVerifiedBadge } from "@/components/shared/SlottyVerifiedBadge";
 import { getEffectiveEventStatus, hasEventEnded } from "@/lib/event-expiry";
 
 function generateIdempotencyKey(): string {
@@ -284,7 +284,9 @@ export default function EventDetailAndCheckoutPage() {
                 <div className="flex items-center gap-2 text-xs font-mono text-white/75">
                   <span>Hosted by</span>
                   <strong className="text-white">{event.host.displayName}</strong>
-                  {event.host.isVerified && <BadgeCheck className="h-4 w-4 text-[#9ee04a]" />}
+                  {event.host.isVerified && (
+                    <SlottyVerifiedBadge variant="icon" size="sm" />
+                  )}
                 </div>
               )}
             </div>

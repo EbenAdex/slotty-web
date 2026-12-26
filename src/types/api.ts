@@ -56,6 +56,12 @@ export interface HostProfileResponseDto {
   verificationStatus: "UNVERIFIED" | "PENDING" | "VERIFIED" | "REJECTED";
   verificationNote?: string | null;
   isVerified: boolean;
+  socials?: {
+    instagram?: string | null;
+    twitter?: string | null;
+    tiktok?: string | null;
+    website?: string | null;
+  } | null;
   bankDetails?: BankDetailsResponseDto | null;
   maxCapacityPerTicketType: number | null;
   earlyPayoutEnabled: boolean;

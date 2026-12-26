@@ -8,8 +8,8 @@ export const metadata: Metadata = {
 };
 
 // Fill these in before launch.
-const EFFECTIVE = "[DD Month YYYY]";
-const UPDATED = "[20 November 2026]";
+const EFFECTIVE = "20 November 2026";
+const UPDATED = "20 November 2026";
 
 const keyPoints = [
   {
@@ -54,9 +54,9 @@ const sections: Section[] = [
         items: [
           [
             "1.1",
-            "Slotty is run by Slotty Africa Limited (RC [RC NUMBER]), a company registered in Nigeria. Our address is [REGISTERED OFFICE ADDRESS]. In these terms, “Slotty”, “we” and “us” mean Slotty Africa Limited.",
+            "Slotty is run by Slotty Africa Limited (RC : 10067098), a company registered in Nigeria. Our address is 58, obayan street, lagos. In these terms, “Slotty”, “we” and “us” mean Slotty Africa Limited.",
           ],
-          ["1.2", "You can reach us at [SUPPORT EMAIL], [PHONE], or through our <<contact page|/contact>>."],
+          ["1.2", "You can reach us at support@slotty.africa, 09128288960, or through our <<contact page|/contact>>."],
           [
             "1.3",
             "These terms apply when you visit or use our website and apps (the “Platform”) to find events, buy or claim tickets, host events or scan tickets.",
@@ -412,7 +412,7 @@ const sections: Section[] = [
           ],
           [
             "11.3",
-            "If you think content on Slotty infringes your rights, email [SUPPORT EMAIL] with the details. We will review it and act where appropriate.",
+            "If you think content on Slotty infringes your rights, email us at support@slotty.africa with the details. We will review it and act where appropriate.",
           ],
         ],
       },
@@ -460,7 +460,7 @@ const sections: Section[] = [
           ],
           [
             "14.4",
-            "To challenge a decision, email [SUPPORT EMAIL]. We will review it within 15 business days.",
+            "To challenge a decision, email us at support@slotty.africa. We will review it within 15 business days.",
           ],
         ],
       },
@@ -533,7 +533,7 @@ const sections: Section[] = [
         items: [
           [
             "18.1",
-            "**Complaints.** Email [SUPPORT EMAIL], call [PHONE] or use our <<contact page|/contact>>.",
+            "**Complaints.** Email us at support@slotty.africa, call 09128288960 or use our <<contact page|/contact>>.",
           ],
           [
             "18.2",
@@ -604,7 +604,7 @@ const sections: Section[] = [
           ],
           [
             "20.6",
-            "**Notices.** We may give notice by email, in the app or on the Platform. You can give notice to [SUPPORT EMAIL].",
+            "**Notices.** We may give notice by email, in the app or on the Platform. You can give notice to support@slotty.africa.",
           ],
           ["20.7", "**Language.** These terms are in English."],
         ],

@@ -1,7 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Sparkles, CheckCircle2, ShieldAlert, Loader2, ArrowRight } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Sparkles, ShieldAlert, Loader2, ArrowRight } from "lucide-react";
+import { apiRequest, ApiError } from "@/lib/api-client";
+import { useAuth } from "@/components/shared/AuthProvider";
 
 interface VibeCheckModalProps {
   userEmail: string;
@@ -11,6 +14,8 @@ interface VibeCheckModalProps {
 }
 
 export function VibeCheckModal({ userEmail, isOpen, onClose, onSubmitted }: VibeCheckModalProps) {
+  const queryClient = useQueryClient();
+  const { refreshUser } = useAuth();
   const [brandName, setBrandName] = useState("");
   const [socialHandle, setSocialHandle] = useState("");
   const [phone, setPhone] = useState("");
@@ -28,25 +33,27 @@ export function VibeCheckModal({ userEmail, isOpen, onClose, onSubmitted }: Vibe
     setErrorMsg(null);
 
     try {
-      const res = await fetch("/api/v1/user/vibe-check", {
+      await apiRequest<unknown>("/api/v1/user/vibe-check", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+        body: {
           email: userEmail,
           brandName: brandName.trim(),
           socialHandle: socialHandle.trim(),
           phone: phone.trim(),
           eventConcept: eventConcept.trim(),
-        }),
+        },
       });
-
-      const data = await res.json();
-      if (data.success) {
-        onSubmitted();
-        onClose();
-      } else {
-        setErrorMsg(data.message || "Submission failed.");
-      }
+      await refreshUser();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["auth"] }),
+        queryClient.invalidateQueries({ queryKey: ["hosts"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["events"] }),
+      ]);
+      onSubmitted();
+      onClose();
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : "Submission failed.");
     } finally {
       setIsSubmitting(false);
     }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -17,6 +18,7 @@ import {
   Mail,
 } from "lucide-react";
 import { apiRequest, ApiError } from "@/lib/api-client";
+import { normalizeSocialPayload } from "@/lib/socials";
 import { useAuth } from "@/components/shared/AuthProvider";
 import { PhoneVerificationCard } from "@/components/auth/PhoneVerificationCard";
 import { HostBankGuard } from "@/components/host/HostBankGuard";
@@ -38,6 +40,7 @@ interface TicketTierForm {
 
 export default function HostEventBuilderPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { user, isLoading: authLoading, refreshUser } = useAuth();
 
   const [cities, setCities] = useState<CityDto[]>([]);
@@ -114,9 +117,9 @@ export default function HostEventBuilderPage() {
         if (!tiktok && userSocials.tiktok) setTiktok(userSocials.tiktok);
         if (!website && userSocials.website) setWebsite(userSocials.website);
       }
-      if (!user.emailVerified && user.email) {
+      if (!user.emailVerified) {
         setContactKind("EMAIL");
-        setContactValue(user.email);
+        setContactValue(user.email || "");
       } else if (!user.phoneVerified) {
         setContactKind("PHONE");
         setContactValue(user.phone || "");
@@ -140,6 +143,16 @@ export default function HostEventBuilderPage() {
 
   const isHost = Boolean(user?.roles?.includes("HOST") || user?.hostProfile);
   const needsVerification = Boolean(user && (!user.emailVerified || !user.phoneVerified));
+  const verificationComplete = Boolean(user?.emailVerified && user?.phoneVerified);
+
+  const selectContactKind = (kind: "PHONE" | "EMAIL") => {
+    if (kind === "EMAIL" && user?.emailVerified) return;
+    if (kind === "PHONE" && user?.phoneVerified) return;
+    setContactKind(kind);
+    setContactValue(kind === "EMAIL" ? user?.email || "" : user?.phone || "");
+    setCodeSent(false);
+    setContactCode("");
+  };
 
   const handleRequestContactOtp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -176,6 +189,18 @@ export default function HostEventBuilderPage() {
       setCodeSent(false);
       setContactCode("");
       await refreshUser();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["auth"] }),
+        queryClient.invalidateQueries({ queryKey: ["hosts"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+      ]);
+      if (contactKind === "EMAIL" && user && !user.phoneVerified) {
+        setContactKind("PHONE");
+        setContactValue(user.phone || "");
+      } else if (contactKind === "PHONE" && user && !user.emailVerified) {
+        setContactKind("EMAIL");
+        setContactValue(user.email || "");
+      }
       setSuccessMsg(`${contactKind} verified on your account.`);
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : "Invalid verification code.");
@@ -188,14 +213,18 @@ export default function HostEventBuilderPage() {
     e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
+    if (!verificationComplete) {
+      setErrorMsg("Verify both your email and Nigerian phone number before activating your host account.");
+      return;
+    }
     setOnboarding(true);
     try {
-      const socialsPayload = {
-        ...(instagram.trim() ? { instagram: instagram.trim() } : {}),
-        ...(twitter.trim() ? { twitter: twitter.trim() } : {}),
-        ...(tiktok.trim() ? { tiktok: tiktok.trim() } : {}),
-        ...(website.trim() ? { website: website.trim() } : {}),
-      };
+      const socialsPayload = normalizeSocialPayload({
+        instagram,
+        twitter,
+        tiktok,
+        website,
+      });
 
       await apiRequest<HostProfileResponseDto>("/api/v1/hosts/onboard", {
         method: "POST",
@@ -207,6 +236,12 @@ export default function HostEventBuilderPage() {
         },
       });
       await refreshUser();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["auth"] }),
+        queryClient.invalidateQueries({ queryKey: ["hosts"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["events"] }),
+      ]);
       setSuccessMsg("Host profile activated! You can now create and publish events.");
     } catch (err) {
       setErrorMsg(
@@ -431,30 +466,26 @@ export default function HostEventBuilderPage() {
                 <div className="flex gap-2 text-xs font-mono">
                   <button
                     type="button"
-                    onClick={() => {
-                      setContactKind("PHONE");
-                      setCodeSent(false);
-                    }}
+                    disabled={Boolean(user.phoneVerified)}
+                    onClick={() => selectContactKind("PHONE")}
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border ${
                       contactKind === "PHONE"
                         ? "border-[#9ee04a] bg-[#9ee04a]/15 text-[#9ee04a] font-bold"
                         : "border-white/15 text-white/60"
-                    }`}
+                    } disabled:cursor-not-allowed disabled:opacity-40`}
                   >
                     <Phone className="h-3.5 w-3.5" />
                     <span>Verify Phone</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setContactKind("EMAIL");
-                      setCodeSent(false);
-                    }}
+                    disabled={Boolean(user.emailVerified)}
+                    onClick={() => selectContactKind("EMAIL")}
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border ${
                       contactKind === "EMAIL"
                         ? "border-[#9ee04a] bg-[#9ee04a]/15 text-[#9ee04a] font-bold"
                         : "border-white/15 text-white/60"
-                    }`}
+                    } disabled:cursor-not-allowed disabled:opacity-40`}
                   >
                     <Mail className="h-3.5 w-3.5" />
                     <span>Verify Email</span>
@@ -592,7 +623,7 @@ export default function HostEventBuilderPage() {
 
               <button
                 type="submit"
-                disabled={onboarding}
+                disabled={onboarding || !verificationComplete}
                 className="px-6 py-3 rounded-xl bg-[#9ee04a] hover:bg-[#b2ee62] disabled:opacity-50 text-black text-xs font-mono font-extrabold uppercase tracking-wider flex items-center gap-2"
               >
                 {onboarding ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}

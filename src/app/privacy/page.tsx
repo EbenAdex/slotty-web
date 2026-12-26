@@ -8,8 +8,8 @@ export const metadata: Metadata = {
 };
 
 // Fill these in before launch.
-const EFFECTIVE = "[DD Month YYYY]";
-const UPDATED = "[20 November 2026]";
+const EFFECTIVE = "20 November 2026";
+const UPDATED = "20 November 2026";
 
 const keyPoints = [
   { topic: "Who we are", text: "Slotty Africa Limited runs Slotty, an online ticketing platform." },
@@ -50,11 +50,11 @@ const sections: Section[] = [
         items: [
           [
             "2.1",
-            "Slotty Africa Limited (RC [RC NUMBER]) is the data controller for the personal data described in this policy. Our address is [REGISTERED OFFICE ADDRESS].",
+            "Slotty Africa Limited (RC : 10067098 ) is the data controller for the personal data described in this policy. Our address is 58, obayan street, lagos.",
           ],
           [
             "2.2",
-            "You can write to [PRIVACY EMAIL], call [PHONE], or use our <<contact page|/contact>>.",
+            "You can write to support@slotty.africa, call 09128288960, or use our <<contact page|/contact>>.",
           ],
           [
             "2.3",
@@ -421,7 +421,7 @@ const sections: Section[] = [
         items: [
           [
             "12.1",
-            "To use a right, open the privacy tools in your <<Settings|/settings>> (you can download your data and send a request to our Data Protection Officer), or email [PRIVACY EMAIL].",
+            "To use a right, open the privacy tools in your <<Settings|/settings>> (you can download your data and send a request to our Data Protection Officer), or email us at  support@slotty.africa.",
           ],
           ["12.2", "We may need to confirm who you are first."],
           [
@@ -524,9 +524,9 @@ const sections: Section[] = [
         k: "table",
         head: ["Contact", "Details"],
         rows: [
-          ["Privacy questions and requests", "[PRIVACY EMAIL], or the privacy tools in <<Settings|/settings>>"],
-          ["General support and complaints", "[SUPPORT EMAIL], [PHONE], or our <<contact page|/contact>>"],
-          ["Post", "Slotty Africa Limited, [REGISTERED OFFICE ADDRESS]"],
+          ["Privacy questions and requests", "support@slotty.africa, or the privacy tools in <<Settings|/settings>>"],
+          ["General support and complaints", "support@slotty.africa, 09128288960, or our <<contact page|/contact>>"],
+          ["Post", "Slotty Africa Limited, 58, obayan street, lagos"],
           ["Data protection regulator", "Nigeria Data Protection Commission, ndpc.gov.ng"],
           ["Consumer protection regulator", "Federal Competition and Consumer Protection Commission, fccpc.gov.ng"],
         ],

@@ -40,6 +40,7 @@ export enum ErrorCode {
   PayoutNotAllowed = 'PAYOUT_NOT_ALLOWED',
   InsufficientBalance = 'INSUFFICIENT_BALANCE',
   HostFundsRequired = 'HOST_FUNDS_REQUIRED',
+  BankAccountUnderReview = 'BANK_ACCOUNT_UNDER_REVIEW',
   InstantSettlementNotEligible = 'INSTANT_SETTLEMENT_NOT_ELIGIBLE',
   SecondApprovalRequired = 'SECOND_APPROVAL_REQUIRED',
   SelfApprovalNotAllowed = 'SELF_APPROVAL_NOT_ALLOWED',

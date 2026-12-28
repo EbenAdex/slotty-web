@@ -233,7 +233,12 @@ describe('Escrow payments, fees, refunds, payouts and socials (integration)', ()
       // Only verified hosts qualify.
       const refused = await ctx.http.patch(`/api/v1/admin/hosts/${host.userId}/limits`).set(...bearer(superAdmin)).send({ instantSettlement: true }).expect(403);
       expect(refused.body.error.code).toBe('HOST_NOT_VERIFIED');
-      await ctx.http.post(`/api/v1/admin/hosts/${host.userId}/verification`).set(...bearer(superAdmin)).send({ decision: 'APPROVE' }).expect(200);
+      // Admin routes accept the profile record id (`id` in the admin list) as well as the user id.
+      const listed = await ctx.http.get('/api/v1/admin/hosts').query({ q: `Host ${email}` }).set(...bearer(superAdmin)).expect(200);
+      const row = listed.body.data.find((h: { userId: string }) => h.userId === host.userId);
+      expect(row).toMatchObject({ hostId: host.userId });
+      expect(row.id).not.toBe(host.userId);
+      await ctx.http.post(`/api/v1/admin/hosts/${row.id}/verification`).set(...bearer(superAdmin)).send({ decision: 'APPROVE' }).expect(200);
       // ...with a track record: at least one completed event.
       const noRecord = await ctx.http.patch(`/api/v1/admin/hosts/${host.userId}/limits`).set(...bearer(superAdmin)).send({ instantSettlement: true }).expect(422);
       expect(noRecord.body.error).toMatchObject({ code: 'INSTANT_SETTLEMENT_NOT_ELIGIBLE' });
@@ -298,6 +303,36 @@ describe('Escrow payments, fees, refunds, payouts and socials (integration)', ()
       const escrowed = 2 * 500_000 - 50_000; // two tickets less Slotty's 5%
       expect(after).toMatchObject({ owedMinor: 0, availableMinor: escrowed - 380_000 });
     });
+  });
+
+  it('flags a payout account shared with another host and holds payouts until an admin clears it', async () => {
+    const first = await createHost(ctx, 'shared-first@example.com', '08030000051', { bank: false });
+    const second = await createHost(ctx, 'shared-second@example.com', '08030000052', { bank: false });
+    await linkBankAccount(ctx, first, '0555555555');
+    await linkBankAccount(ctx, second, '0555555555');
+    const superAdmin = await createAdmin(ctx, 'shared-sa@slotty.test', ['SUPER_ADMIN']);
+
+    // Only the host that linked second is flagged; the admin list shows the pair either way.
+    const listed = await ctx.http.get('/api/v1/admin/hosts').query({ bankFlagged: true }).set(...bearer(superAdmin)).expect(200);
+    const row = listed.body.data.find((h: { userId: string }) => h.userId === second.userId);
+    expect(row.bankReview).toMatchObject({ status: 'FLAGGED', reason: 'SHARED_BANK_ACCOUNT', sharedWithHostIds: [first.userId] });
+    expect(listed.body.data.find((h: { userId: string }) => h.userId === first.userId)).toBeUndefined();
+    const all = await ctx.http.get('/api/v1/admin/hosts').query({ q: 'shared-first' }).set(...bearer(superAdmin)).expect(200);
+    expect(all.body.data[0].sharedBankAccountWith).toEqual([expect.objectContaining({ hostId: second.userId, suspended: false })]);
+    expect(await ctx.connection.collection('audit_logs').countDocuments({ action: 'host.bank_account.flagged', targetId: row.id })).toBe(1);
+
+    // Payouts are held while flagged.
+    const { eventId, ticketTypeIds } = await createPublishedEvent(ctx, second, [{ name: 'Regular', priceMinor: 500_000, capacity: 10 }]);
+    await buyAndPay(eventId, ticketTypeIds[0], 'shared-buyer@example.com');
+    await endEvent(eventId);
+    const held = await ctx.http.post('/api/v1/host/payouts').set(...bearer(second)).send({ amountMinor: 475_000 }).expect(422);
+    expect(held.body.error.code).toBe('BANK_ACCOUNT_UNDER_REVIEW');
+
+    // Finance-only reviewers cannot decide; a super admin clears it (same owner) and payouts resume.
+    await ctx.http.post(`/api/v1/admin/hosts/${second.userId}/bank-review`).set(...bearer(finance)).send({ decision: 'CLEAR' }).expect(403);
+    const cleared = await ctx.http.post(`/api/v1/admin/hosts/${row.id}/bank-review`).set(...bearer(superAdmin)).send({ decision: 'CLEAR', note: 'Same organiser, two brands' }).expect(200);
+    expect(cleared.body.data.bankReview).toMatchObject({ status: 'CLEARED', note: 'Same organiser, two brands' });
+    await ctx.http.post('/api/v1/host/payouts').set(...bearer(second)).send({ amountMinor: 475_000 }).expect(201);
   });
 
   it('stores socials on users and hosts and shows host socials publicly', async () => {

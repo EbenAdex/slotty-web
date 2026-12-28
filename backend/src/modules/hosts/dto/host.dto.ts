@@ -85,9 +85,26 @@ export class BankChangeRequestResponseDto {
   recipientCode!: string | null;
 }
 
+export class SharedAccountHostDto {
+  @ApiProperty() hostId!: string;
+  @ApiProperty() displayName!: string;
+  @ApiPropertyOptional() organisationName?: string;
+  @ApiProperty() suspended!: boolean;
+}
+
+export class BankReviewResponseDto {
+  @ApiProperty({ enum: ['FLAGGED', 'CLEARED'], description: 'FLAGGED: payouts held until an admin clears it' }) status!: 'FLAGGED' | 'CLEARED';
+  @ApiProperty({ enum: ['SHARED_BANK_ACCOUNT'] }) reason!: string;
+  @ApiProperty({ type: [String] }) sharedWithHostIds!: string[];
+  @ApiProperty() flaggedAt!: Date;
+  @ApiPropertyOptional({ type: Date, nullable: true }) decidedAt!: Date | null;
+  @ApiPropertyOptional({ type: String, nullable: true }) note!: string | null;
+}
+
 export class HostProfileResponseDto {
-  @ApiProperty() id!: string;
-  @ApiProperty() userId!: string;
+  @ApiProperty({ description: 'Host profile record id' }) id!: string;
+  @ApiProperty({ description: "The host's user id. Use this (or hostId) in /hosts/{hostId}/... and /admin/hosts/{hostId}/... routes" }) userId!: string;
+  @ApiProperty({ description: 'Same as userId: the id host routes and event hostId filters use' }) hostId!: string;
   @ApiProperty() displayName!: string;
   @ApiPropertyOptional() organisationName?: string;
   @ApiPropertyOptional() bio?: string;
@@ -104,6 +121,10 @@ export class HostProfileResponseDto {
   @ApiProperty({ description: 'Max capacity per ticket type for this host; null = no cap', nullable: true, type: Number })
   maxCapacityPerTicketType!: number | null;
   @ApiProperty() earlyPayoutEnabled!: boolean;
+  @ApiPropertyOptional({ type: BankReviewResponseDto, nullable: true, description: 'Shared-bank-account review (finance view only)' })
+  bankReview!: BankReviewResponseDto | null;
+  @ApiPropertyOptional({ type: [SharedAccountHostDto], description: 'Admin list only (finance view): other hosts linked to the same bank account right now' })
+  sharedBankAccountWith?: SharedAccountHostDto[];
   @ApiProperty({
     description: 'Instant settlement: the host\'s share of each sale settles straight to their bank (Paystack schedule, usually next business day) instead of escrow',
   })
@@ -140,6 +161,7 @@ export function toHostProfileResponse(profile: HostProfileDocument, capacityCap:
   return {
     id: profile.id,
     userId: String(profile.userId),
+    hostId: String(profile.userId),
     displayName: profile.displayName,
     organisationName: profile.organisationName,
     bio: profile.bio,
@@ -165,6 +187,17 @@ export function toHostProfileResponse(profile: HostProfileDocument, capacityCap:
     maxCapacityPerTicketType: capacityCap,
     earlyPayoutEnabled: profile.earlyPayoutEnabled,
     instantSettlement: !!profile.instantSettlement,
+    bankReview:
+      includeFinance && profile.bankReview
+        ? {
+            status: profile.bankReview.status,
+            reason: profile.bankReview.reason,
+            sharedWithHostIds: (profile.bankReview.sharedWithHostIds ?? []).map(String),
+            flaggedAt: profile.bankReview.flaggedAt,
+            decidedAt: profile.bankReview.decidedAt ?? null,
+            note: profile.bankReview.note ?? null,
+          }
+        : null,
     createdAt: profile.createdAt,
   };
 }

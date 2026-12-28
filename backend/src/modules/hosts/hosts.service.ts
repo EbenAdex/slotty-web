@@ -5,7 +5,7 @@ import { ClientSession, Model, mongo, Types } from 'mongoose';
 import { ApprovalType, EventStatus, HostVerificationStatus, NotificationChannel, OrderStatus, Role } from '../../common/enums';
 import { SocialsDto, socialsUpdate } from '../../common/socials';
 import { AppException, ErrorCode } from '../../common/exceptions/app.exception';
-import { decryptSecret, encryptSecret } from '../../common/utils/crypto.util';
+import { decryptSecret, encryptSecret, hmacSha256 } from '../../common/utils/crypto.util';
 import { escapeRegex } from '../../common/utils/misc.util';
 import { AppConfig } from '../../config/configuration';
 import { TransactionRunner } from '../../database/transaction-runner.service';
@@ -51,6 +51,120 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
 
   onModuleInit(): void {
     this.approvals.registerHandler(ApprovalType.BankDetailsChange, this);
+    // Accounts linked before fingerprints existed: compute them in the background.
+    void this.backfillFingerprints().catch((error: unknown) => this.logger.warn({ msg: 'Bank fingerprint backfill failed', error: (error as Error).message }));
+  }
+
+  // ---- Shared bank accounts ------------------------------------------------------
+
+  accountFingerprint(bankCode: string, accountNumber: string): string {
+    return hmacSha256(this.key(), `bank-account|${bankCode}|${accountNumber}`);
+  }
+
+  private async backfillFingerprints(): Promise<void> {
+    const missing = await this.profileModel
+      .find({ bankDetails: { $ne: null }, 'bankDetails.accountFingerprint': { $in: [null] } })
+      .select('+bankDetails.accountNumberEncrypted')
+      .limit(1000)
+      .exec();
+    for (const p of missing) {
+      if (!p.bankDetails?.accountNumberEncrypted) continue;
+      const fingerprint = this.accountFingerprint(p.bankDetails.bankCode, decryptSecret(p.bankDetails.accountNumberEncrypted, this.key()));
+      await this.profileModel.updateOne(
+        { _id: p._id, 'bankDetails.accountNumberEncrypted': p.bankDetails.accountNumberEncrypted },
+        { $set: { 'bankDetails.accountFingerprint': fingerprint } },
+      );
+    }
+  }
+
+  /** Other hosts whose payout account is the same bank account (by fingerprint or Paystack recipient). */
+  async hostsSharingAccount(exceptProfileId: Types.ObjectId, match: { fingerprint?: string | null; recipientCode?: string | null }): Promise<HostProfileDocument[]> {
+    const or: Record<string, unknown>[] = [];
+    if (match.fingerprint) or.push({ 'bankDetails.accountFingerprint': match.fingerprint });
+    if (match.recipientCode) or.push({ 'bankDetails.recipientCode': match.recipientCode });
+    if (or.length === 0) return [];
+    return this.profileModel.find({ _id: { $ne: exceptProfileId }, $or: or }, { userId: 1, displayName: 1, organisationName: 1, suspendedAt: 1 }).exec();
+  }
+
+  /**
+   * Flags a host for admin review when their payout account is also linked to
+   * another host. Payouts are held until an admin clears it. An account
+   * already cleared by an admin is not flagged again.
+   */
+  async flagIfSharedAccount(profileId: Types.ObjectId, actorId: string | null): Promise<boolean> {
+    const profile = await this.profileModel.findById(profileId).exec();
+    if (!profile?.bankDetails) return false;
+    const fingerprint = profile.bankDetails.accountFingerprint ?? null;
+    const others = await this.hostsSharingAccount(profile._id, { fingerprint, recipientCode: profile.bankDetails.recipientCode ?? null });
+    if (others.length === 0) return false;
+    if (profile.bankReview?.status === 'CLEARED' && fingerprint && profile.bankReview.accountFingerprint === fingerprint) return false;
+    await this.profileModel.updateOne(
+      { _id: profile._id },
+      {
+        $set: {
+          bankReview: {
+            status: 'FLAGGED',
+            reason: 'SHARED_BANK_ACCOUNT',
+            sharedWithHostIds: others.map((o) => o.userId),
+            accountFingerprint: fingerprint,
+            flaggedAt: new Date(),
+            decidedAt: null,
+            decidedBy: null,
+            note: null,
+          },
+        },
+      },
+    );
+    await this.audit.record({
+      actorId,
+      actorType: actorId ? ActorType.User : ActorType.System,
+      action: AuditAction.BankAccountFlagged,
+      targetType: 'HostProfile',
+      targetId: profile.id,
+      metadata: { reason: 'SHARED_BANK_ACCOUNT', sharedWithHostIds: others.map((o) => String(o.userId)), accountNumberLast4: profile.bankDetails.accountNumberLast4 },
+    });
+    this.logger.warn({ msg: 'Payout account shared with another host; flagged for review', hostProfileId: profile.id, others: others.map((o) => String(o.userId)) });
+    return true;
+  }
+
+  /** Admin decision on a flagged account: CLEAR releases payouts; FLAG holds them (e.g. to re-open a review). */
+  async reviewBankAccount(hostRef: string, adminId: string, clear: boolean, note?: string): Promise<HostProfileDocument> {
+    const profile = await this.getByUserId(hostRef);
+    if (!profile.bankDetails) throw AppException.unprocessable(ErrorCode.PayoutAccountRequired, 'This host has no payout bank account');
+    const others = await this.hostsSharingAccount(profile._id, { fingerprint: profile.bankDetails.accountFingerprint ?? null, recipientCode: profile.bankDetails.recipientCode ?? null });
+    const before = profile.bankReview ? { status: profile.bankReview.status } : null;
+    profile.bankReview = {
+      status: clear ? 'CLEARED' : 'FLAGGED',
+      reason: 'SHARED_BANK_ACCOUNT',
+      sharedWithHostIds: others.map((o) => o.userId),
+      accountFingerprint: profile.bankDetails.accountFingerprint ?? null,
+      flaggedAt: profile.bankReview?.flaggedAt ?? new Date(),
+      decidedAt: new Date(),
+      decidedBy: new Types.ObjectId(adminId),
+      note: note ?? null,
+    };
+    await profile.save();
+    await this.audit.record({
+      actorId: adminId,
+      actorType: ActorType.Admin,
+      action: AuditAction.BankAccountReviewed,
+      targetType: 'HostProfile',
+      targetId: profile.id,
+      before,
+      after: { status: profile.bankReview.status, note: note ?? null },
+      metadata: { sharedWithHostIds: others.map((o) => String(o.userId)) },
+    });
+    return profile;
+  }
+
+  /** Throws while the host's payout account is held for review. */
+  assertBankNotUnderReview(profile: Pick<HostProfile, 'bankReview'>): void {
+    if (profile.bankReview?.status === 'FLAGGED') {
+      throw AppException.unprocessable(
+        ErrorCode.BankAccountUnderReview,
+        'Your payout account is being reviewed because it is also linked to another Slotty host. Payouts resume once our team has checked it.',
+      );
+    }
   }
 
   /**
@@ -84,8 +198,16 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
     }
   }
 
+  /**
+   * Finds a host profile by the host's user id. Also accepts the profile's own
+   * id (`id` in admin responses), so a client sending either one works; the two
+   * come from different collections and never collide.
+   */
   async getByUserId(userId: string | Types.ObjectId, session?: ClientSession): Promise<HostProfileDocument> {
-    const profile = await this.profileModel.findOne({ userId: new Types.ObjectId(String(userId)) }).session(session ?? null).exec();
+    const id = new Types.ObjectId(String(userId));
+    const profile =
+      (await this.profileModel.findOne({ userId: id }).session(session ?? null).exec()) ??
+      (await this.profileModel.findById(id).session(session ?? null).exec());
     if (!profile) throw AppException.notFound('Host profile');
     return profile;
   }
@@ -123,7 +245,8 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
   }
 
   async getPublicProfile(hostUserId: string): Promise<HostProfileDocument> {
-    const profile = await this.profileModel.findOne({ userId: new Types.ObjectId(hostUserId), suspendedAt: null }).exec();
+    const id = new Types.ObjectId(hostUserId);
+    const profile = await this.profileModel.findOne({ $or: [{ userId: id }, { _id: id }], suspendedAt: null }).exec();
     if (!profile) throw AppException.notFound('Host');
     return profile;
   }
@@ -226,6 +349,7 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
                 accountNumberLast4: last4,
                 accountName: resolved.accountName,
                 recipientCode,
+                accountFingerprint: this.accountFingerprint(bankCode, accountNumber),
                 verifiedAt: new Date(),
               },
             },
@@ -242,6 +366,7 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
         targetId: profile.id,
         after: { bankName: bank.name, accountNumberLast4: last4, accountName: resolved.accountName, recipientCode },
       });
+      await this.flagIfSharedAccount(profile._id, userId);
       return { status: 'LINKED', approvalId: null, bankName: bank.name, accountNumberLast4: last4, accountName: resolved.accountName, nameMatches, recipientCode };
     }
 
@@ -260,6 +385,8 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
         accountName: resolved.accountName,
         nameMatches,
         replacesExisting: true,
+        // The approver sees at once if this account already belongs to another host.
+        sharedWithHostIds: (await this.hostsSharingAccount(profile._id, { fingerprint: this.accountFingerprint(bankCode, accountNumber) })).map((o) => String(o.userId)),
       },
       encryptedPayload: encryptSecret(JSON.stringify(payload), this.key()),
     });
@@ -297,6 +424,7 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
             // The transfer recipient (and subaccount) are created after commit (external calls).
             recipientCode: null,
             subaccountCode: null,
+            accountFingerprint: this.accountFingerprint(payload.bankCode, payload.accountNumber),
             verifiedAt: new Date(),
           },
         },
@@ -337,6 +465,9 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
     // Transfer recipient for the new account; payouts and publishing retry this if it fails here.
     await this.ensureTransferRecipient(approval.targetId).catch((error: unknown) =>
       this.logger.error({ msg: 'Could not create transfer recipient', hostProfileId: String(approval.targetId), error: (error as Error).message }),
+    );
+    await this.flagIfSharedAccount(approval.targetId, null).catch((error: unknown) =>
+      this.logger.error({ msg: 'Shared account check failed', hostProfileId: String(approval.targetId), error: (error as Error).message }),
     );
     // Instant-settlement hosts need a subaccount for the new account; until it exists their sales go to escrow.
     const profile = await this.profileModel.findById(approval.targetId, { instantSettlement: 1 }).exec();
@@ -392,9 +523,10 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
    */
   async instantSettlementSubaccountFor(hostUserId: string | Types.ObjectId): Promise<string | null> {
     const profile = await this.profileModel
-      .findOne({ userId: new Types.ObjectId(String(hostUserId)) }, { instantSettlement: 1, verificationStatus: 1, suspendedAt: 1, bankDetails: 1 })
+      .findOne({ userId: new Types.ObjectId(String(hostUserId)) }, { instantSettlement: 1, verificationStatus: 1, suspendedAt: 1, bankDetails: 1, bankReview: 1 })
       .exec();
     if (!profile?.instantSettlement || !profile.bankDetails || profile.suspendedAt || !this.isVerified(profile)) return null;
+    if (profile.bankReview?.status === 'FLAGGED') return null;
     if (profile.bankDetails.subaccountCode) return profile.bankDetails.subaccountCode;
     return this.ensureSubaccount(profile._id).catch((error: unknown) => {
       this.logger.warn({ msg: 'Settlement subaccount unavailable; using escrow', hostUserId: String(hostUserId), error: (error as Error).message });
@@ -489,6 +621,7 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
       this.assertVerified(profile);
       if (profile.suspendedAt) throw AppException.unprocessable(ErrorCode.ValidationFailed, 'This host is suspended');
       if (!profile.bankDetails) throw AppException.unprocessable(ErrorCode.PayoutAccountRequired, 'The host has no payout bank account');
+      this.assertBankNotUnderReview(profile);
       await this.assertInstantEligible(profile);
       await this.ensureSubaccount(profile._id);
       profile = await this.getByUserId(hostUserId);

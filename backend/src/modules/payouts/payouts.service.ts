@@ -267,6 +267,7 @@ export class PayoutsService implements OnModuleInit, JobHandler {
       if (!profile) throw AppException.notFound('Host profile');
       if (profile.suspendedAt) throw AppException.forbidden('Payouts are paused for this account');
       if (!profile.bankDetails) throw AppException.unprocessable(ErrorCode.PayoutAccountRequired, 'Add an approved payout bank account first');
+      this.hosts.assertBankNotUnderReview(profile);
       const balance = await this.balance(hostId, session);
       const isEarly = amountMinor > balance.availableMinor;
       if (amountMinor > balance.availableMinor + balance.earlyAvailableMinor) {
@@ -306,6 +307,11 @@ export class PayoutsService implements OnModuleInit, JobHandler {
     if (approve) {
       // Refunds or charge-backs since the request may have reduced the escrow: never pay out money that is no longer there.
       const pending = await this.payoutModel.findById(payoutId, { hostId: 1, isEarly: 1, status: 1 }).lean().exec();
+      // Never pay into an account that is held for review (e.g. linked to another host since the request).
+      const hostProfile = pending ? await this.profileModel.findOne({ userId: pending.hostId }, { bankReview: 1 }).lean().exec() : null;
+      if (hostProfile?.bankReview?.status === 'FLAGGED') {
+        throw AppException.conflict(ErrorCode.BankAccountUnderReview, "This host's payout account is flagged as shared with another host. Review it under Admin → Hosts before approving payouts.");
+      }
       if (pending && pending.status === PayoutStatus.Requested && !pending.isEarly) {
         const balance = await this.balance(String(pending.hostId));
         // This payout is already counted in inFlightPayoutsMinor.

@@ -40,6 +40,7 @@ import {
   GrantAdminDto,
   HostLimitSettingsDto,
   HostLimitsDto,
+  BankReviewDecisionDto,
   HostVerificationDecisionDto,
   ModerationSettingsDto,
   PayoutSettingsDto,
@@ -159,13 +160,38 @@ export class AdminHostsController {
     const filter: FilterQuery<HostProfile> = {};
     if (query.verificationStatus) filter.verificationStatus = query.verificationStatus;
     if (query.q) filter.displayName = { $regex: escapeRegex(query.q), $options: 'i' };
+    if (query.bankFlagged) filter['bankReview.status'] = 'FLAGGED';
     const [profiles, total] = await Promise.all([
       this.profileModel.find(filter).sort({ verificationSubmittedAt: -1, createdAt: -1 }).skip(query.skip).limit(query.limit).exec(),
       this.profileModel.countDocuments(filter),
     ]);
     const finance = !!user.admin?.permissions.has(Permission.FinanceRead);
-    const items = await Promise.all(profiles.map(async (p) => toHostProfileResponse(p, await this.hosts.capacityCapFor(p), finance)));
+    const items = await Promise.all(
+      profiles.map(async (p) => {
+        const dto = toHostProfileResponse(p, await this.hosts.capacityCapFor(p), finance);
+        if (!finance || !p.bankDetails) return dto;
+        // Live check, so pairs linked before flagging existed show up too.
+        const others = await this.hosts.hostsSharingAccount(p._id, { fingerprint: p.bankDetails.accountFingerprint ?? null, recipientCode: p.bankDetails.recipientCode ?? null });
+        return {
+          ...dto,
+          sharedBankAccountWith: others.map((o) => ({ hostId: String(o.userId), displayName: o.displayName, organisationName: o.organisationName, suspended: !!o.suspendedAt })),
+        };
+      }),
+    );
     return ApiResult.paginated(items, buildPaginationMeta(query.page, query.limit, total));
+  }
+
+  @AdminPermissions(Permission.HostsVerify, Permission.FinanceRead)
+  @Post(':hostId/bank-review')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Review a payout account shared with another host',
+    description: 'CLEAR releases held payouts (e.g. both accounts belong to the same person); FLAG holds them. Audit-logged. Accepts the host user id or profile id.',
+  })
+  @ApiEnvelope(HostProfileResponseDto)
+  async bankReview(@CurrentUser() user: AuthUser, @Param('hostId', ParseObjectIdPipe) hostId: string, @Body() dto: BankReviewDecisionDto): Promise<HostProfileResponseDto> {
+    const profile = await this.hosts.reviewBankAccount(hostId, user.id, dto.decision === 'CLEAR', dto.note);
+    return toHostProfileResponse(profile, await this.hosts.capacityCapFor(profile), true);
   }
 
   @AdminPermissions(Permission.HostsVerify)

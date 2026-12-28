@@ -134,6 +134,10 @@ describe('Past events, host directory and ticket history (integration)', () => {
     expect(titles({ data: res.body.data.pastEvents })).toHaveLength(3);
     expect(res.body.data.pastEvents[0]).toEqual(expect.objectContaining({ id: expect.any(String), slug: expect.any(String), startAt: expect.any(String), endAt: expect.any(String), status: expect.any(String), minPriceMinor: 0 }));
     await ctx.http.get(`/api/v1/hosts/${new Types.ObjectId().toHexString()}/profile`).expect(404);
+    // The profile record id (`id` in admin responses) works too.
+    const profileDoc = await ctx.connection.collection('host_profiles').findOne({ userId: id(hostId) });
+    const byProfileId = await ctx.http.get(`/api/v1/hosts/${String(profileDoc!._id)}/profile`).expect(200);
+    expect(byProfileId.body.data).toMatchObject({ hostId, eventsHostedCount: 3 });
   });
 
   it('searches hosts publicly by name, without suspended hosts', async () => {

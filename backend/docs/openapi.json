@@ -2180,6 +2180,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "bankFlagged",
+            "required": false,
+            "in": "query",
+            "description": "Only hosts whose payout account is flagged as shared with another host",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -2244,6 +2253,91 @@
           }
         ],
         "summary": "Hosts with verification status and limits",
+        "tags": [
+          "Admin - Hosts"
+        ]
+      }
+    },
+    "/api/v1/admin/hosts/{hostId}/bank-review": {
+      "post": {
+        "description": "CLEAR releases held payouts (e.g. both accounts belong to the same person); FLAG holds them. Audit-logged. Accepts the host user id or profile id.",
+        "operationId": "AdminHosts_bankReview",
+        "parameters": [
+          {
+            "name": "hostId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankReviewDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/HostProfileResponseDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Review a payout account shared with another host",
         "tags": [
           "Admin - Hosts"
         ]
@@ -16813,14 +16907,86 @@
           "verifiedAt"
         ]
       },
+      "BankReviewResponseDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "FLAGGED",
+              "CLEARED"
+            ],
+            "description": "FLAGGED: payouts held until an admin clears it"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "SHARED_BANK_ACCOUNT"
+            ]
+          },
+          "sharedWithHostIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "flaggedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decidedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "status",
+          "reason",
+          "sharedWithHostIds",
+          "flaggedAt"
+        ]
+      },
+      "SharedAccountHostDto": {
+        "type": "object",
+        "properties": {
+          "hostId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "organisationName": {
+            "type": "string"
+          },
+          "suspended": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hostId",
+          "displayName",
+          "suspended"
+        ]
+      },
       "HostProfileResponseDto": {
         "type": "object",
         "properties": {
           "id": {
-            "type": "string"
+            "type": "string",
+            "description": "Host profile record id"
           },
           "userId": {
-            "type": "string"
+            "type": "string",
+            "description": "The host's user id. Use this (or hostId) in /hosts/{hostId}/... and /admin/hosts/{hostId}/... routes"
+          },
+          "hostId": {
+            "type": "string",
+            "description": "Same as userId: the id host routes and event hostId filters use"
           },
           "displayName": {
             "type": "string"
@@ -16884,6 +17050,23 @@
           "earlyPayoutEnabled": {
             "type": "boolean"
           },
+          "bankReview": {
+            "nullable": true,
+            "description": "Shared-bank-account review (finance view only)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BankReviewResponseDto"
+              }
+            ]
+          },
+          "sharedBankAccountWith": {
+            "description": "Admin list only (finance view): other hosts linked to the same bank account right now",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SharedAccountHostDto"
+            }
+          },
           "instantSettlement": {
             "type": "boolean",
             "description": "Instant settlement: the host's share of each sale settles straight to their bank (Paystack schedule, usually next business day) instead of escrow"
@@ -16896,6 +17079,7 @@
         "required": [
           "id",
           "userId",
+          "hostId",
           "displayName",
           "verificationStatus",
           "isVerified",
@@ -16904,6 +17088,26 @@
           "earlyPayoutEnabled",
           "instantSettlement",
           "createdAt"
+        ]
+      },
+      "BankReviewDecisionDto": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "CLEAR",
+              "FLAG"
+            ],
+            "description": "CLEAR: legitimate (e.g. same owner), release payouts. FLAG: hold payouts."
+          },
+          "note": {
+            "type": "string",
+            "description": "Why (audit log)"
+          }
+        },
+        "required": [
+          "decision"
         ]
       },
       "HostVerificationDecisionDto": {

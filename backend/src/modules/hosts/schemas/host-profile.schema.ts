@@ -16,9 +16,26 @@ export class BankDetails {
   @Prop({ type: String }) recipientCode?: string | null;
   /** Paystack settlement subaccount (ACCT_...) for instant settlement; created when an admin opts the host in. */
   @Prop({ type: String }) subaccountCode?: string | null;
+  /** Keyed hash of bank code + account number: finds the same account on other hosts without decrypting anything. */
+  @Prop({ type: String }) accountFingerprint?: string | null;
   @Prop({ required: true }) verifiedAt!: Date;
 }
 export const BankDetailsSchema = SchemaFactory.createForClass(BankDetails);
+
+/** Admin review of a payout bank account that is also linked to another host. Payouts are held while FLAGGED. */
+@Schema({ _id: false })
+export class BankReview {
+  @Prop({ type: String, enum: ['FLAGGED', 'CLEARED'], required: true }) status!: 'FLAGGED' | 'CLEARED';
+  @Prop({ type: String, required: true }) reason!: 'SHARED_BANK_ACCOUNT';
+  @Prop({ type: [Types.ObjectId], default: [] }) sharedWithHostIds!: Types.ObjectId[];
+  /** Fingerprint of the account that was reviewed: a new account is reviewed again. */
+  @Prop({ type: String }) accountFingerprint?: string | null;
+  @Prop({ required: true }) flaggedAt!: Date;
+  @Prop({ type: Date }) decidedAt?: Date | null;
+  @Prop({ type: Types.ObjectId, ref: 'User' }) decidedBy?: Types.ObjectId | null;
+  @Prop({ type: String, maxlength: 1000 }) note?: string | null;
+}
+export const BankReviewSchema = SchemaFactory.createForClass(BankReview);
 
 @Schema({ collection: 'host_profiles', timestamps: true })
 export class HostProfile {
@@ -80,6 +97,9 @@ export class HostProfile {
   @Prop({ default: false })
   instantSettlement!: boolean;
 
+  @Prop({ type: BankReviewSchema })
+  bankReview?: BankReview | null;
+
   /**
    * Bumped inside every payout-request transaction. Two concurrent payout
    * requests for the same host both write this document, so MongoDB forces
@@ -98,3 +118,6 @@ export class HostProfile {
 export type HostProfileDocument = HydratedDocument<HostProfile>;
 export const HostProfileSchema = SchemaFactory.createForClass(HostProfile);
 HostProfileSchema.index({ displayName: 'text', organisationName: 'text' });
+HostProfileSchema.index({ 'bankDetails.accountFingerprint': 1 }, { partialFilterExpression: { 'bankDetails.accountFingerprint': { $type: 'string' } } });
+HostProfileSchema.index({ 'bankDetails.recipientCode': 1 }, { partialFilterExpression: { 'bankDetails.recipientCode': { $type: 'string' } } });
+HostProfileSchema.index({ 'bankReview.status': 1 }, { partialFilterExpression: { 'bankReview.status': 'FLAGGED' } });

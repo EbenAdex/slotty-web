@@ -119,9 +119,13 @@ export async function createHost(ctx: TestContext, email: string, phone: string,
 }
 
 /** Links a bank account whose resolved name (fake provider) matches the submitted legal name. */
-export async function linkBankAccount(ctx: TestContext, host: Session): Promise<string> {
+let accountCounter = 0;
+
+/** Links a bank account (unique per host unless one is given, so hosts are not flagged as sharing an account). */
+export async function linkBankAccount(ctx: TestContext, host: Session, accountNumber?: string): Promise<string> {
   await ctx.http.post('/api/v1/hosts/me/verification').set(...bearer(host)).send({ legalName: 'Adaeze Chioma Obi' }).expect(201);
-  const res = await ctx.http.post('/api/v1/hosts/me/bank-account').set(...bearer(host)).send({ bankCode: '058', accountNumber: '0123456789' }).expect(201);
+  const number = accountNumber ?? `9${String(process.pid % 1000).padStart(3, '0')}${String(++accountCounter).padStart(6, '0')}`;
+  const res = await ctx.http.post('/api/v1/hosts/me/bank-account').set(...bearer(host)).send({ bankCode: '058', accountNumber: number }).expect(201);
   return res.body.data.recipientCode as string;
 }
 

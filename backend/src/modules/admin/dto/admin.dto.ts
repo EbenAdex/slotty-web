@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMinSize,
   IsArray,
@@ -174,6 +174,16 @@ export class CorrectUserDto {
 export class AdminHostQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional({ enum: HostVerificationStatus }) @IsOptional() @IsEnum(HostVerificationStatus) verificationStatus?: HostVerificationStatus;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) q?: string;
+  @ApiPropertyOptional({ description: 'Only hosts whose payout account is flagged as shared with another host' })
+  @IsOptional() @Transform(({ value }: { value: unknown }) => value === true || value === 'true') @IsBoolean()
+  bankFlagged?: boolean;
+}
+
+export class BankReviewDecisionDto {
+  @ApiProperty({ enum: ['CLEAR', 'FLAG'], description: 'CLEAR: legitimate (e.g. same owner), release payouts. FLAG: hold payouts.' })
+  @IsIn(['CLEAR', 'FLAG'])
+  decision!: 'CLEAR' | 'FLAG';
+  @ApiPropertyOptional({ description: 'Why (audit log)' }) @IsOptional() @IsString() @MaxLength(1000) note?: string;
 }
 
 export class HostVerificationDecisionDto {

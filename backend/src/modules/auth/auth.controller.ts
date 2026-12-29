@@ -102,7 +102,7 @@ export class AuthController {
   @ApiEnvelope(AuthTokensDto)
   @ApiErrors(HttpStatus.UNAUTHORIZED, HttpStatus.SERVICE_UNAVAILABLE)
   async google(@Body() dto: GoogleLoginDto): Promise<ApiResult<AuthTokensDto>> {
-    return new ApiResult(await this.auth.loginWithGoogle(dto.idToken), 'Signed in');
+    return new ApiResult(await this.auth.loginWithGoogle(dto.idToken, dto.directorCode), 'Signed in');
   }
 
   @Public()

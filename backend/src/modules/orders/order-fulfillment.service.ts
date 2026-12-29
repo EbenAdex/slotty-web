@@ -1,3 +1,4 @@
+import { DirectorsService } from '../directors/directors.service';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model, Types } from 'mongoose';
@@ -65,6 +66,7 @@ export class OrderFulfillmentService {
     private readonly jobs: JobScheduler,
     private readonly notifications: OrderNotificationsService,
     private readonly tx: TransactionRunner,
+    private readonly directors: DirectorsService,
   ) {}
 
   async confirmPayment(reference: string, source: ConfirmationSource): Promise<FulfillmentOutcome> {
@@ -223,6 +225,8 @@ export class OrderFulfillmentService {
       },
       { session },
     );
+    // Director code: the use counts (and is attributed) only now that the order is paid.
+    await this.directors.recordPaidCheckout(order, session);
     return true;
   }
 

@@ -34,6 +34,8 @@ export enum Permission {
   SupportManage = 'support:manage',
   /** NDPA data-breach register. Super admin only by default. */
   BreachesManage = 'breaches:manage',
+  /** Director codes: create, schedule, activate and pause; view attributions. */
+  DirectorsManage = 'directors:manage',
 }
 
 export const ALL_PERMISSIONS: readonly Permission[] = Object.values(Permission);

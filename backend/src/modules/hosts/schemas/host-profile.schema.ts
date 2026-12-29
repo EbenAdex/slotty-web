@@ -2,6 +2,7 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 import { HostVerificationStatus } from '../../../common/enums';
 import { Socials, SocialsSchema } from '../../../common/socials';
+import { DirectorReferral, DirectorReferralSchema } from '../../directors/directors.schemas';
 
 @Schema({ _id: false })
 export class BankDetails {
@@ -99,6 +100,10 @@ export class HostProfile {
 
   @Prop({ type: BankReviewSchema })
   bankReview?: BankReview | null;
+
+  /** Director who brought this host in (permanent). */
+  @Prop({ type: DirectorReferralSchema })
+  directorReferral?: DirectorReferral | null;
 
   /**
    * Bumped inside every payout-request transaction. Two concurrent payout

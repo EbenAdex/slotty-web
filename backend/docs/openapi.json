@@ -13036,6 +13036,702 @@
         ]
       }
     },
+    "/api/v1/director-codes/validate": {
+      "post": {
+        "description": "Always 200: { valid: false, reason, message } for unusable codes. For checkout, returns the fee preview. Signup and checkout re-check the code server-side; this preview is never trusted.",
+        "operationId": "DirectorCodes_validate",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidateDirectorCodeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Check a director code (preview)",
+        "tags": [
+          "Director codes"
+        ]
+      }
+    },
+    "/api/v1/admin/directors": {
+      "get": {
+        "operationId": "AdminDirectors_listDirectors",
+        "parameters": [],
+        "responses": {
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Directors (max 5 active) with code counts and attribution totals",
+        "tags": [
+          "Admin - Directors"
+        ]
+      },
+      "post": {
+        "operationId": "AdminDirectors_createDirector",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDirectorDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add a director (max 5 active)",
+        "tags": [
+          "Admin - Directors"
+        ]
+      }
+    },
+    "/api/v1/admin/directors/{id}": {
+      "patch": {
+        "operationId": "AdminDirectors_updateDirector",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDirectorDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit or deactivate a director (deactivating pauses their codes)",
+        "tags": [
+          "Admin - Directors"
+        ]
+      }
+    },
+    "/api/v1/admin/director-codes": {
+      "get": {
+        "description": "status: LIVE, SCHEDULED, PAUSED, EXPIRED or EXHAUSTED",
+        "operationId": "AdminDirectors_listCodes",
+        "parameters": [
+          {
+            "name": "directorId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "isActive",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Director codes",
+        "tags": [
+          "Admin - Directors"
+        ]
+      },
+      "post": {
+        "operationId": "AdminDirectors_createCode",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDirectorCodeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create (and optionally schedule) a director code",
+        "tags": [
+          "Admin - Directors"
+        ]
+      }
+    },
+    "/api/v1/admin/director-codes/attributions": {
+      "get": {
+        "operationId": "AdminDirectors_attributions",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "order",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "desc",
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "directorId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "eventType",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "SIGNUP",
+                "HOST_ONBOARD",
+                "CHECKOUT"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Who each director brought in, and checkout fee savings",
+        "tags": [
+          "Admin - Directors"
+        ]
+      }
+    },
+    "/api/v1/admin/director-codes/{id}": {
+      "patch": {
+        "operationId": "AdminDirectors_updateCode",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDirectorCodeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit a director code",
+        "tags": [
+          "Admin - Directors"
+        ]
+      }
+    },
+    "/api/v1/admin/director-codes/{id}/activate": {
+      "post": {
+        "operationId": "AdminDirectors_activate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DirectorCodeNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Activate a director code (new uses allowed within its window)",
+        "tags": [
+          "Admin - Directors"
+        ]
+      }
+    },
+    "/api/v1/admin/director-codes/{id}/deactivate": {
+      "post": {
+        "operationId": "AdminDirectors_deactivate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DirectorCodeNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Pause a director code: no new uses from now; past attributions stay",
+        "tags": [
+          "Admin - Directors"
+        ]
+      }
+    },
+    "/api/v1/admin/notifications": {
+      "get": {
+        "operationId": "AdminDirectors_notifications",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "order",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "desc",
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "unread",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin notifications (e.g. director attributions), newest first",
+        "tags": [
+          "Admin - Directors"
+        ]
+      }
+    },
+    "/api/v1/admin/notifications/{id}/read": {
+      "post": {
+        "operationId": "AdminDirectors_markRead",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Admin - Directors"
+        ]
+      }
+    },
     "/api/v1/host/dashboard": {
       "get": {
         "operationId": "HostDashboard_overview",
@@ -16109,6 +16805,11 @@
             "type": "string",
             "description": "Optional. Accounts can always sign in with a one-time code.",
             "example": "correct-horse-42"
+          },
+          "directorCode": {
+            "type": "string",
+            "example": "ADE-2027",
+            "description": "Optional director code. Checked server-side; an invalid code is rejected with 422 DIRECTOR_CODE_INVALID."
           }
         },
         "required": [
@@ -16139,6 +16840,11 @@
           "idToken": {
             "type": "string",
             "description": "Google Identity Services ID token"
+          },
+          "directorCode": {
+            "type": "string",
+            "example": "ADE-2027",
+            "description": "Optional director code, applied only when this creates a new account. Checked server-side; an invalid code is rejected with 422 DIRECTOR_CODE_INVALID."
           }
         },
         "required": [
@@ -17189,7 +17895,8 @@
                 "data-requests:manage",
                 "disputes:manage",
                 "support:manage",
-                "breaches:manage"
+                "breaches:manage",
+                "directors:manage"
               ]
             }
           },
@@ -17245,7 +17952,8 @@
                 "data-requests:manage",
                 "disputes:manage",
                 "support:manage",
-                "breaches:manage"
+                "breaches:manage",
+                "directors:manage"
               ]
             }
           }
@@ -17293,7 +18001,8 @@
                 "data-requests:manage",
                 "disputes:manage",
                 "support:manage",
-                "breaches:manage"
+                "breaches:manage",
+                "directors:manage"
               ]
             }
           }
@@ -17773,6 +18482,11 @@
             "type": "string",
             "example": "Lagos Jazz Collective",
             "description": "Public name shown on event pages"
+          },
+          "directorCode": {
+            "type": "string",
+            "example": "ADE-2027",
+            "description": "Optional director code (ignored if the account already has a director from signup, which is carried over)"
           },
           "organisationName": {
             "type": "string",
@@ -19475,6 +20189,31 @@
           "lineTotalMinor"
         ]
       },
+      "DirectorDiscountDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "originalFeeMinor": {
+            "type": "number",
+            "description": "Slotty fee without the code"
+          },
+          "discountedFeeMinor": {
+            "type": "number",
+            "description": "Slotty fee charged (same as feeMinor)"
+          },
+          "savingsMinor": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "code",
+          "originalFeeMinor",
+          "discountedFeeMinor",
+          "savingsMinor"
+        ]
+      },
       "OrderResponseDto": {
         "type": "object",
         "properties": {
@@ -19545,6 +20284,16 @@
             "enum": [
               "HOST",
               "BUYER"
+            ]
+          },
+          "directorDiscount": {
+            "nullable": true,
+            "description": "Director code applied to this order",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DirectorDiscountDto"
+              }
             ]
           },
           "currency": {
@@ -19722,6 +20471,11 @@
             "items": {
               "$ref": "#/components/schemas/AnswerDto"
             }
+          },
+          "directorCode": {
+            "type": "string",
+            "example": "ADE-2027",
+            "description": "Optional director code: the Slotty fee is recomputed at the code's discounted rate (e.g. 5% to 3%). Invalid codes are rejected with 422 DIRECTOR_CODE_INVALID."
           }
         },
         "required": [
@@ -21563,7 +22317,8 @@
           },
           "allowedFormats": {
             "type": "string",
-            "example": "jpg,jpeg,png,webp"
+            "example": "jpg,jpeg,png,webp",
+            "description": "Informational: do NOT send it to Cloudinary (it is not signed). Enforced when the URL is saved."
           },
           "maxFileSizeBytes": {
             "type": "number",
@@ -21595,6 +22350,182 @@
         "required": [
           "folder"
         ]
+      },
+      "ValidateDirectorCodeDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "ADE-2027"
+          },
+          "context": {
+            "type": "string",
+            "enum": [
+              "signup",
+              "checkout"
+            ]
+          },
+          "eventId": {
+            "type": "string",
+            "description": "Checkout preview: uses the event fee bearer"
+          },
+          "subtotalMinor": {
+            "type": "number",
+            "description": "Checkout preview: ticket subtotal in kobo"
+          },
+          "currency": {
+            "type": "string",
+            "example": "NGN"
+          }
+        },
+        "required": [
+          "code",
+          "context"
+        ]
+      },
+      "CreateDirectorDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string",
+            "description": "The director's own Slotty user id"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "UpdateDirectorDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "object",
+            "nullable": true
+          },
+          "phone": {
+            "type": "object",
+            "nullable": true
+          },
+          "isActive": {
+            "type": "boolean",
+            "description": "false pauses all their codes and frees one of the 5 slots"
+          }
+        }
+      },
+      "CreateDirectorCodeDto": {
+        "type": "object",
+        "properties": {
+          "directorId": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "example": "ADE-2027",
+            "description": "3-32 letters, digits, - or _ (stored upper case)"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "REGISTRATION",
+              "CHECKOUT_FEE",
+              "BOTH"
+            ]
+          },
+          "isActive": {
+            "type": "boolean",
+            "default": false,
+            "description": "Codes start paused unless set; use /activate"
+          },
+          "startsAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Default: now"
+          },
+          "expiresAt": {
+            "type": "object",
+            "nullable": true,
+            "description": "Null: never expires"
+          },
+          "maxUses": {
+            "type": "object",
+            "nullable": true
+          },
+          "standardFeeBps": {
+            "type": "number",
+            "default": 500
+          },
+          "discountedFeeBps": {
+            "type": "number",
+            "default": 300
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "directorId",
+          "code",
+          "purpose"
+        ]
+      },
+      "UpdateDirectorCodeDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Only while the code has never been used"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "REGISTRATION",
+              "CHECKOUT_FEE",
+              "BOTH"
+            ]
+          },
+          "startsAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "object",
+            "nullable": true
+          },
+          "maxUses": {
+            "type": "object",
+            "nullable": true
+          },
+          "standardFeeBps": {
+            "type": "number"
+          },
+          "discountedFeeBps": {
+            "type": "number"
+          },
+          "label": {
+            "type": "object",
+            "nullable": true
+          }
+        }
+      },
+      "DirectorCodeNoteDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string"
+          }
+        }
       },
       "HostOverviewDto": {
         "type": "object",

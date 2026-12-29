@@ -25,6 +25,10 @@ export function toOrderResponse(order: OrderDocument, eventTitle?: string): Orde
     processingFeeMinor: order.processingFeeMinor ?? 0,
     grossChargedMinor: order.totalMinor,
     feeBearer: order.feeBearer,
+    directorDiscount:
+      order.directorCode && order.standardFeeMinor != null
+        ? { code: order.directorCode, originalFeeMinor: order.standardFeeMinor, discountedFeeMinor: order.feeMinor, savingsMinor: Math.max(0, order.standardFeeMinor - order.feeMinor) }
+        : null,
     currency: order.currency,
     ticketCount: order.ticketCount,
     refundedMinor: order.refundedMinor,

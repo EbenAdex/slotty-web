@@ -36,6 +36,10 @@ export class RegisterDto {
   @ApiPropertyOptional({ description: 'Optional. Accounts can always sign in with a one-time code.', example: 'correct-horse-42' })
   @IsOptional() @IsString() @Matches(PASSWORD_RULE, { message: PASSWORD_MESSAGE })
   password?: string;
+
+  @ApiPropertyOptional({ example: 'ADE-2027', description: 'Optional director code. Checked server-side; an invalid code is rejected with 422 DIRECTOR_CODE_INVALID.' })
+  @IsOptional() @IsString() @Length(3, 32)
+  directorCode?: string;
 }
 
 export class PasswordLoginDto extends RequestOtpDto {
@@ -48,6 +52,10 @@ export class GoogleLoginDto {
   @ApiProperty({ description: 'Google Identity Services ID token' })
   @IsJWT()
   idToken!: string;
+
+  @ApiPropertyOptional({ example: 'ADE-2027', description: 'Optional director code, applied only when this creates a new account. Checked server-side; an invalid code is rejected with 422 DIRECTOR_CODE_INVALID.' })
+  @IsOptional() @IsString() @Length(3, 32)
+  directorCode?: string;
 }
 
 export class RefreshTokenDto {

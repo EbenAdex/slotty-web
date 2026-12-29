@@ -1,3 +1,4 @@
+import { DirectorsModule } from './modules/directors/directors.module';
 import { MiddlewareConsumer, Module, NestModule, RequestMethod } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
@@ -91,6 +92,7 @@ const appConfig = loadConfiguration();
     ConsentsModule,
     AnalyticsModule,
     UploadsModule,
+    DirectorsModule,
     MaintenanceModule,
     HostDashboardModule,
     DisputesModule,

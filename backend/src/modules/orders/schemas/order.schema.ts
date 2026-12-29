@@ -76,6 +76,12 @@ export class Order {
    * from the host (see PayoutsService.balance).
    */
   @Prop({ default: 0, min: 0 }) directSettledMinor!: number;
+  /** Director code applied at checkout (Slotty fee reduced). Null when none. */
+  @Prop({ type: String }) directorCode?: string | null;
+  @Prop({ type: Types.ObjectId, ref: 'Director' }) directorId?: Types.ObjectId | null;
+  @Prop({ type: Types.ObjectId, ref: 'DirectorCode' }) directorCodeId?: Types.ObjectId | null;
+  /** Slotty fee before the director discount; feeMinor is the discounted fee. */
+  @Prop({ type: Number }) standardFeeMinor?: number | null;
   @Prop({ default: 'NGN' }) currency!: string;
   @Prop({ required: true, min: 1 }) ticketCount!: number;
 
@@ -149,3 +155,5 @@ OrderSchema.index({ status: 1, createdAt: -1 });
 OrderSchema.index({ paymentReference: 1 }, { partialFilterExpression: { paymentReference: { $type: 'string' } } });
 OrderSchema.index({ 'buyer.phone': 1 }, { partialFilterExpression: { 'buyer.phone': { $type: 'string' } } });
 OrderSchema.index({ providerPaidAt: 1, status: 1 }, { partialFilterExpression: { providerPaidAt: { $type: 'date' } } });
+// Unpaid checkouts holding a director code (counted against its maxUses).
+OrderSchema.index({ directorCodeId: 1, status: 1, expiresAt: 1 }, { partialFilterExpression: { directorCodeId: { $type: 'objectId' } } });

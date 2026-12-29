@@ -2,6 +2,7 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
 import { Role, UserSource, UserStatus } from '../../../common/enums';
 import { Socials, SocialsSchema } from '../../../common/socials';
+import { DirectorReferral, DirectorReferralSchema } from '../../directors/directors.schemas';
 
 /**
  * One document per person. Identity is the normalised email OR E.164 phone,
@@ -61,6 +62,10 @@ export class User {
 
   @Prop({ type: Date })
   deletedAt?: Date | null;
+
+  /** Director who brought this user in (permanent; set once at signup). */
+  @Prop({ type: DirectorReferralSchema })
+  directorReferral?: DirectorReferral | null;
 
   createdAt!: Date;
   updatedAt!: Date;

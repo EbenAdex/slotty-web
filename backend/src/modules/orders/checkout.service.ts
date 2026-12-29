@@ -12,6 +12,7 @@ import { calculateOrderFees } from '../../common/utils/money.util';
 import { AppConfig } from '../../config/configuration';
 import { TransactionRunner } from '../../database/transaction-runner.service';
 import { JobName, JobScheduler, QueueName } from '../../jobs/job-scheduler';
+import { DirectorsService } from '../directors/directors.service';
 import { EventsService } from '../events/events.service';
 import { EventDocument, QuestionType } from '../events/schemas/event.schema';
 import { HostsService } from '../hosts/hosts.service';
@@ -58,6 +59,7 @@ export class CheckoutService {
     private readonly config: ConfigService<AppConfig, true>,
     private readonly hosts: HostsService,
     private readonly payouts: PayoutsService,
+    private readonly directors: DirectorsService,
   ) {}
 
   /**
@@ -93,11 +95,12 @@ export class CheckoutService {
     await this.assertPendingLimit(buyerUserId, event._id);
 
     const fees = await this.settings.get('fees');
-    const breakdown = calculateOrderFees(
-      lines.map((l) => ({ unitPriceMinor: l.ticketType.priceMinor, quantity: l.quantity })),
-      fees,
-      event.feeBearer,
-    );
+    const feeLines = lines.map((l) => ({ unitPriceMinor: l.ticketType.priceMinor, quantity: l.quantity }));
+    // Director code: re-checked here (never trust the client's preview); the fee is recomputed at its discounted rate.
+    const director = dto.directorCode ? await this.directors.requireUsable(dto.directorCode, 'checkout') : null;
+    if (director) await this.directors.assertCheckoutCapacity(director);
+    const discount = director ? this.directors.discountFees(feeLines, fees, event.feeBearer, director.code) : null;
+    const breakdown = discount ? discount.breakdown : calculateOrderFees(feeLines, fees, event.feeBearer);
     const isFree = breakdown.totalMinor === 0;
     // Each order stores its own expiry, so changing the hold time never affects existing checkouts.
     const expiresAt = addSeconds(new Date(), checkoutRules.reservationHoldMinutes * 60);
@@ -134,10 +137,16 @@ export class CheckoutService {
               expiresAt: isFree ? null : expiresAt,
               paidAt: isFree ? new Date() : null,
               refundPolicy: event.refundPolicy,
+              directorCode: director?.code.code ?? null,
+              directorId: director?.director._id ?? null,
+              directorCodeId: director?.code._id ?? null,
+              standardFeeMinor: discount?.originalFeeMinor ?? null,
             },
           ],
           { session },
         );
+        // Free orders are paid now, so the code use counts now; paid orders count when payment is confirmed.
+        if (isFree && director) await this.directors.recordPaidCheckout(created, session);
         if (isFree) {
           // Free registration follows the same hard limit, but converts straight to sold.
           await this.inventory.sellWithoutReservation(inventoryLines, session);

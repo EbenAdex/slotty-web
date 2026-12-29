@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import * as argon2 from 'argon2';
 import { Model, mongo, Types } from 'mongoose';
@@ -8,6 +8,7 @@ import { isEmailIdentifier, normalizeEmail, normalizePhone } from '../../common/
 import { AdminUser } from '../admin/schemas/admin.schemas';
 import { toUserResponse } from '../users/dto/user.dto';
 import { User, UserDocument } from '../users/schemas/user.schema';
+import { DirectorsService } from '../directors/directors.service';
 import { UsersService } from '../users/users.service';
 import { AuthTokensDto, ContactKind } from './dto/auth.dto';
 import { GoogleAuthService } from './google-auth.service';
@@ -25,6 +26,7 @@ const ARGON2_OPTIONS: argon2.HashOptions & { raw: false } = { type: argon2.argon
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
   /** Hash of a random string, verified against when a user does not exist so timing does not reveal accounts. */
   private dummyHashPromise: Promise<string> | null = null;
 
@@ -35,6 +37,7 @@ export class AuthService {
     private readonly google: GoogleAuthService,
     @InjectModel(User.name) private readonly userModel: Model<User>,
     @InjectModel(AdminUser.name) private readonly adminUserModel: Model<AdminUser>,
+    private readonly directors: DirectorsService,
   ) {}
 
   parseIdentifier(raw: string): ParsedIdentifier {
@@ -62,12 +65,14 @@ export class AuthService {
    * Registration = a sign-in code with profile details attached. The account
    * and password are only created after the code proves ownership.
    */
-  async register(input: { fullName: string; email?: string; phone?: string; password?: string }): Promise<void> {
+  async register(input: { fullName: string; email?: string; phone?: string; password?: string; directorCode?: string }): Promise<void> {
     const parsed = this.parseIdentifier(input.email ?? input.phone ?? '');
+    // A code the person typed must be valid now; it is checked again when the account is created.
+    const directorCode = input.directorCode ? (await this.directors.requireUsable(input.directorCode, 'signup')).code.code : undefined;
     const existing = await this.users.findByIdentifier(parsed);
     const pending = existing
       ? undefined // never let registration overwrite an existing account's details
-      : { fullName: input.fullName.trim(), passwordHash: input.password ? await this.hashPassword(input.password) : undefined };
+      : { fullName: input.fullName.trim(), passwordHash: input.password ? await this.hashPassword(input.password) : undefined, directorCode };
     await this.otp.issue(parsed.value, parsed.channel, OtpPurpose.Login, { pending });
   }
 
@@ -84,6 +89,7 @@ export class AuthService {
         passwordHash: pending?.passwordHash ?? null,
       },
     );
+    if (created && pending?.directorCode) await this.attributeDirector(user._id, pending.directorCode);
     // Owning the inbox/phone verifies it for existing (e.g. guest-checkout) accounts too.
     const verifiedField = parsed.email ? 'emailVerifiedAt' : 'phoneVerifiedAt';
     if (!created && !user[verifiedField]) {
@@ -109,7 +115,15 @@ export class AuthService {
     return this.completeLogin(user, false);
   }
 
-  async loginWithGoogle(idToken: string): Promise<AuthTokensDto> {
+  /** Director attribution must never block sign-in. */
+  private async attributeDirector(userId: Types.ObjectId, code: string): Promise<void> {
+    await this.directors.attributeSignup(userId, code).catch((error: unknown) => {
+      this.logger.error({ msg: 'Director attribution failed', userId: String(userId), error: (error as Error).message });
+    });
+  }
+
+  async loginWithGoogle(idToken: string, directorCode?: string): Promise<AuthTokensDto> {
+    if (directorCode) await this.directors.requireUsable(directorCode, 'signup');
     const identity = await this.google.verifyIdToken(idToken);
     if (!identity.emailVerified) {
       throw new AppException(ErrorCode.InvalidCredentials, 'Your Google email address is not verified', HttpStatus.UNAUTHORIZED);
@@ -122,6 +136,7 @@ export class AuthService {
       emailVerifiedAt: new Date(),
       googleSubject: identity.subject,
     });
+    if (created && directorCode) await this.attributeDirector(user._id, directorCode);
     if (!created) {
       // Google verified the email, so linking to the account with that email is safe.
       await this.userModel.updateOne(

@@ -15,6 +15,7 @@ import { AuditLogService } from '../audit-logs/audit-log.service';
 import { ActorType } from '../audit-logs/schemas/audit-log.schema';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationTemplate } from '../notifications/templates';
+import { DirectorsService } from '../directors/directors.service';
 import { Event } from '../events/schemas/event.schema';
 import { Order } from '../orders/schemas/order.schema';
 import { PaymentProvider } from '../payments/provider/payment-provider';
@@ -47,6 +48,7 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
     private readonly notifications: NotificationsService,
     private readonly tx: TransactionRunner,
     private readonly config: ConfigService<AppConfig, true>,
+    private readonly directors: DirectorsService,
   ) {}
 
   onModuleInit(): void {
@@ -179,6 +181,9 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
     if (missing.length) {
       throw AppException.unprocessable(ErrorCode.ValidationFailed, `Verify your ${missing.join(' and ')} before becoming a host`, { missing });
     }
+    // A typed code must be valid; a director from signup is carried over instead.
+    if (dto.directorCode && !user.directorReferral) await this.directors.requireUsable(dto.directorCode, 'signup');
+    let createdProfile: HostProfileDocument;
     try {
       const profile = await this.tx.run(async (session) => {
         const [created] = await this.profileModel.create(
@@ -189,13 +194,17 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
         await this.users.addRole(user._id, Role.Host, session);
         return created;
       });
-      return dto.socials ? this.getByUserId(userId) : profile;
+      createdProfile = profile;
     } catch (error) {
       if (error instanceof mongo.MongoServerError && error.code === 11000) {
         throw AppException.conflict(ErrorCode.Conflict, 'You are already a host');
       }
       throw error;
     }
+    await this.directors.attributeHost(createdProfile._id, user._id, dto.directorCode).catch((error: unknown) => {
+      this.logger.error({ msg: 'Director host attribution failed', hostProfileId: createdProfile.id, error: (error as Error).message });
+    });
+    return this.getByUserId(userId);
   }
 
   /**

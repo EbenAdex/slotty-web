@@ -41,6 +41,7 @@ export enum ErrorCode {
   InsufficientBalance = 'INSUFFICIENT_BALANCE',
   HostFundsRequired = 'HOST_FUNDS_REQUIRED',
   BankAccountUnderReview = 'BANK_ACCOUNT_UNDER_REVIEW',
+  DirectorCodeInvalid = 'DIRECTOR_CODE_INVALID',
   InstantSettlementNotEligible = 'INSTANT_SETTLEMENT_NOT_ELIGIBLE',
   SecondApprovalRequired = 'SECOND_APPROVAL_REQUIRED',
   SelfApprovalNotAllowed = 'SELF_APPROVAL_NOT_ALLOWED',

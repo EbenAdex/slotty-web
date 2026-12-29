@@ -25,7 +25,7 @@ export class UploadSignatureDto {
   @ApiProperty() timestamp!: number;
   @ApiProperty() signature!: string;
   @ApiProperty({ example: 'slotty/events/665f1c2a9b1e8a0012345678' }) folder!: string;
-  @ApiProperty({ example: 'jpg,jpeg,png,webp' }) allowedFormats!: string;
+  @ApiProperty({ example: 'jpg,jpeg,png,webp', description: 'Informational: do NOT send it to Cloudinary (it is not signed). Enforced when the URL is saved.' }) allowedFormats!: string;
   @ApiProperty({ example: 8_000_000 }) maxFileSizeBytes!: number;
 }
 
@@ -53,7 +53,10 @@ export class UploadsService {
     const fullFolder = `slotty/${folder}/${userId}`;
     const allowedFormats = 'jpg,jpeg,png,webp';
     // Cloudinary signature: SHA-1 of the alphabetically sorted params + API secret.
-    const params: Record<string, string | number> = { allowed_formats: allowedFormats, folder: fullFolder, timestamp };
+    // Only the params the client actually sends may be signed (folder, timestamp),
+    // or Cloudinary rejects the upload with "Invalid Signature". Formats are
+    // enforced when the image URL is saved (assertTrustedImageUrl).
+    const params: Record<string, string | number> = { folder: fullFolder, timestamp };
     const toSign = Object.keys(params)
       .sort()
       .map((k) => `${k}=${params[k]}`)
@@ -83,6 +86,9 @@ export class UploadsService {
     const { cloudName } = this.config.get('cloudinary', { infer: true });
     if (cloudName && !(parsed.hostname === 'res.cloudinary.com' && parsed.pathname.startsWith(`/${cloudName}/`))) {
       throw AppException.badRequest(ErrorCode.ValidationFailed, `${field} must be uploaded through Slotty`);
+    }
+    if (cloudName && !/^\/[^/]+\/image\/upload\/.+\.(jpe?g|png|webp)$/i.test(parsed.pathname)) {
+      throw AppException.badRequest(ErrorCode.ValidationFailed, `${field} must be a JPG, PNG or WebP image`);
     }
     if (!cloudName && this.config.get('isProduction', { infer: true })) {
       throw new AppException(ErrorCode.ServiceUnavailable, 'Image storage is not configured', HttpStatus.SERVICE_UNAVAILABLE);

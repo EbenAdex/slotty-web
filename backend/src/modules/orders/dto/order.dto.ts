@@ -37,6 +37,20 @@ export class CheckoutDto {
   @ApiPropertyOptional({ type: [AnswerDto] })
   @IsOptional() @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => AnswerDto)
   answers?: AnswerDto[];
+
+  @ApiPropertyOptional({
+    example: 'ADE-2027',
+    description: "Optional director code: the Slotty fee is recomputed at the code's discounted rate (e.g. 5% to 3%). Invalid codes are rejected with 422 DIRECTOR_CODE_INVALID.",
+  })
+  @IsOptional() @IsString() @Length(3, 32)
+  directorCode?: string;
+}
+
+export class DirectorDiscountDto {
+  @ApiProperty() code!: string;
+  @ApiProperty({ description: 'Slotty fee without the code' }) originalFeeMinor!: number;
+  @ApiProperty({ description: 'Slotty fee charged (same as feeMinor)' }) discountedFeeMinor!: number;
+  @ApiProperty() savingsMinor!: number;
 }
 
 export class OrderItemResponseDto {
@@ -63,6 +77,7 @@ export class OrderResponseDto {
   @ApiProperty({ description: 'Payment processing (Paystack) fee added to the buyer total, non-refundable. 0 when the host absorbs it.' }) processingFeeMinor!: number;
   @ApiProperty({ description: 'What the buyer was charged (same as totalMinor)' }) grossChargedMinor!: number;
   @ApiProperty({ enum: FeeBearer }) feeBearer!: FeeBearer;
+  @ApiPropertyOptional({ type: DirectorDiscountDto, nullable: true, description: 'Director code applied to this order' }) directorDiscount!: DirectorDiscountDto | null;
   @ApiProperty() currency!: string;
   @ApiProperty() ticketCount!: number;
   @ApiProperty() refundedMinor!: number;

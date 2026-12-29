@@ -40,7 +40,7 @@ export class OtpCode {
    * email/phone, so nobody can pre-register someone else's address.
    */
   @Prop({ type: Object, select: false })
-  pending?: { fullName?: string; passwordHash?: string } | null;
+  pending?: { fullName?: string; passwordHash?: string; directorCode?: string } | null;
 
   createdAt!: Date;
 }

@@ -34,6 +34,16 @@ import { City, CitySchema, SiteBanner, SiteBannerSchema } from '../modules/site-
 import { TicketType, TicketTypeSchema } from '../modules/ticket-types/schemas/ticket-type.schema';
 import { CheckInLog, CheckInLogSchema, Ticket, TicketSchema } from '../modules/tickets/schemas/ticket.schema';
 import { User, UserSchema } from '../modules/users/schemas/user.schema';
+import {
+  AdminNotification,
+  AdminNotificationSchema,
+  Director,
+  DirectorAttribution,
+  DirectorAttributionSchema,
+  DirectorCode,
+  DirectorCodeSchema,
+  DirectorSchema,
+} from '../modules/directors/directors.schemas';
 
 /**
  * Registers every Mongoose model once and exposes them globally.
@@ -80,6 +90,10 @@ const MODELS = MongooseModule.forFeature([
   { name: ReportedEvent.name, schema: ReportedEventSchema },
   { name: DailyVisitorStat.name, schema: DailyVisitorStatSchema },
   { name: VisitorDayMarker.name, schema: VisitorDayMarkerSchema },
+  { name: Director.name, schema: DirectorSchema },
+  { name: DirectorCode.name, schema: DirectorCodeSchema },
+  { name: DirectorAttribution.name, schema: DirectorAttributionSchema },
+  { name: AdminNotification.name, schema: AdminNotificationSchema },
 ]);
 
 @Global()

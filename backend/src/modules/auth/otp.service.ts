@@ -17,12 +17,12 @@ const WINDOW_SECONDS = 15 * 60;
 
 export interface IssueOtpOptions {
   userId?: string | null;
-  pending?: { fullName?: string; passwordHash?: string };
+  pending?: { fullName?: string; passwordHash?: string; directorCode?: string };
 }
 
 export interface VerifiedOtp {
   userId: Types.ObjectId | null;
-  pending: { fullName?: string; passwordHash?: string } | null;
+  pending: { fullName?: string; passwordHash?: string; directorCode?: string } | null;
 }
 
 @Injectable()

@@ -10,6 +10,10 @@ export class OnboardHostDto {
   @IsString() @Length(2, 120)
   displayName!: string;
 
+  @ApiPropertyOptional({ example: 'ADE-2027', description: "Optional director code (ignored if the account already has a director from signup, which is carried over)" })
+  @IsOptional() @IsString() @Length(3, 32)
+  directorCode?: string;
+
   @ApiPropertyOptional({ example: 'LJC Events Ltd' })
   @IsOptional() @IsString() @MaxLength(160)
   organisationName?: string;

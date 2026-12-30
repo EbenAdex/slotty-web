@@ -140,6 +140,22 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     refreshAll,
   } = useAdminConsole();
 
+
+  const pendingSections = ADMIN_NAV_ITEMS.filter(
+    (item) =>
+      item.href !== "/admin" &&
+      canAccessSection(item.id) &&
+      (pendingCounts[item.id] || 0) > 0
+  );
+  const nextPendingSection =
+    pendingSections.find((item) => !pathname.startsWith(item.href)) ??
+    pendingSections[0];
+  const needsAttentionHref = nextPendingSection?.href ?? "/admin";
+  const needsAttentionTitle = nextPendingSection
+    ? `Go to ${nextPendingSection.id.replace(/-/g, " ")} (${pendingCounts[nextPendingSection.id]} pending)`
+    : "No pending admin items";
+
+
   const renderSidebarLinks = (onNavigate?: () => void) => (
     <nav aria-label="Admin Console Sections" className="space-y-1">
       {ADMIN_NAV_ITEMS.map((item) => {
@@ -240,7 +256,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           {/* Right Controls: Needs Attention, Role Preview, Refresh, Admin Name */}
           <div className="order-2 flex items-center gap-2 sm:order-3">
             <Link
-              href="/admin"
+              href={needsAttentionHref}
+              title={needsAttentionTitle}
+              aria-label={`Needs Attention: ${totalNeedsAttention}. ${needsAttentionTitle}`}
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-2 font-mono text-xs font-bold text-amber-300 hover:bg-amber-400/20"
             >
               <Bell className="h-3.5 w-3.5" />

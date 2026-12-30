@@ -213,6 +213,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setStoredTokens(tokens.accessToken, tokens.refreshToken);
       markHasAccount();
 
+      let hostProfile: HostProfileResponseDto | null = null;
+      if (tokens.user.roles?.includes("HOST")) {
+        hostProfile = await apiRequest<HostProfileResponseDto>("/api/v1/hosts/me").catch(() => null);
+      }
+
       if (typeof window !== "undefined" && params.pendingCompanyName?.trim()) {
         window.localStorage.setItem(COMPANY_PREF_KEY, params.pendingCompanyName.trim());
       }
@@ -222,7 +227,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       setUser({
         ...tokens.user,
-        companyName: savedCompany,
+        hostProfile,
+        companyName: hostProfile?.organisationName || savedCompany,
       });
 
       return tokens;

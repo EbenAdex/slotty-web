@@ -101,6 +101,13 @@ export function Header() {
   const displayName =
     user?.fullName?.trim() || user?.email?.split("@")[0] || user?.phone || "Account";
 
+  const isHostVerified = user?.hostProfile?.verificationStatus === "VERIFIED";
+  const navLinks = NAV_LINKS.map((item) =>
+    item.href === "/host"
+      ? { ...item, label: isHostVerified ? "Host Events" : "Host Vibe Check" }
+      : item
+  );
+
   return (
     <>
       <header
@@ -118,7 +125,7 @@ export function Header() {
 
           {/* Desktop Navigation */}
           <nav className="hidden md:flex items-center gap-6">
-            {NAV_LINKS.map((item) => {
+            {navLinks.map((item) => {
               const isActive = pathname === item.href;
               return (
                 <Link
@@ -248,7 +255,7 @@ export function Header() {
 
           {/* Primary Navigation Links */}
           <nav className="flex flex-col space-y-1.5">
-            {NAV_LINKS.map((item) => {
+            {navLinks.map((item) => {
               const isActive = pathname === item.href;
               return (
                 <Link

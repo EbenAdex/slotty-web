@@ -15076,7 +15076,7 @@
     },
     "/api/v1/support/messages": {
       "post": {
-        "description": "Emails the sender a reference. Rate-limited per IP and per email address.",
+        "description": "Starts a support conversation (no email is sent; signed-in users follow it under /support/messages/me). Rate-limited per IP and per email address.",
         "operationId": "Support_create",
         "parameters": [],
         "requestBody": {
@@ -15145,6 +15145,233 @@
           }
         ],
         "summary": "Send a complaint or contact message (guests welcome)",
+        "tags": [
+          "Support"
+        ]
+      }
+    },
+    "/api/v1/support/messages/me": {
+      "get": {
+        "operationId": "Support_listMine",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SupportTicketDto"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My support conversations (latest activity first)",
+        "tags": [
+          "Support"
+        ]
+      }
+    },
+    "/api/v1/support/messages/me/{id}": {
+      "get": {
+        "operationId": "Support_getMine",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SupportTicketDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One of my support conversations",
+        "tags": [
+          "Support"
+        ]
+      }
+    },
+    "/api/v1/support/messages/{id}/replies": {
+      "post": {
+        "description": "Moves the conversation back to NEW so support sees it first. 409 if resolved.",
+        "operationId": "Support_reply",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupportUserReplyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SupportTicketDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with current state (e.g. sold out, duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reply in my support conversation",
         "tags": [
           "Support"
         ]
@@ -15280,7 +15507,7 @@
             "bearer": []
           }
         ],
-        "summary": "Complaints (filter status=NEW for the oldest unhandled first)",
+        "summary": "Complaints, latest activity first (status=NEW: unanswered, including user follow-ups)",
         "tags": [
           "Admin - Support"
         ]
@@ -15488,7 +15715,7 @@
             "bearer": []
           }
         ],
-        "summary": "Reply to the reporter by email",
+        "summary": "Reply in the in-app chat",
         "tags": [
           "Admin - Support"
         ]
@@ -15592,7 +15819,7 @@
             "bearer": []
           }
         ],
-        "summary": "Resolve a complaint (the note is emailed to the reporter)",
+        "summary": "Resolve a complaint (the note is shown in the chat)",
         "tags": [
           "Admin - Support"
         ]
@@ -15734,6 +15961,110 @@
         ]
       }
     },
+    "/api/v1/admin/contact-messages/{id}/acknowledge": {
+      "post": {
+        "operationId": "AdminContactMessages_acknowledge",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupportAcknowledgeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SupportTicketDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with current state (e.g. sold out, duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Acknowledge a contact message (optionally with a first reply)",
+        "tags": [
+          "Admin - Support"
+        ]
+      }
+    },
     "/api/v1/admin/contact-messages/{id}/respond": {
       "post": {
         "operationId": "AdminContactMessages_respond",
@@ -15832,7 +16163,7 @@
             "bearer": []
           }
         ],
-        "summary": "Reply to the sender by email",
+        "summary": "Reply in the in-app chat",
         "tags": [
           "Admin - Support"
         ]
@@ -23168,6 +23499,43 @@
           "at"
         ]
       },
+      "SupportMessageDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "senderRole": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "ADMIN"
+            ]
+          },
+          "senderId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Admin view only"
+          },
+          "senderName": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "senderRole",
+          "senderName",
+          "body",
+          "createdAt"
+        ]
+      },
       "SupportTicketDto": {
         "type": "object",
         "properties": {
@@ -23220,7 +23588,8 @@
               "NEW",
               "ACKNOWLEDGED",
               "RESOLVED"
-            ]
+            ],
+            "description": "NEW also means the user sent a follow-up that support has not answered yet"
           },
           "acknowledgedAt": {
             "format": "date-time",
@@ -23237,12 +23606,37 @@
             "nullable": true
           },
           "responses": {
+            "description": "Admin replies only (older clients). Use messages.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SupportResponseDto"
             }
           },
+          "messages": {
+            "description": "The full conversation, oldest first",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupportMessageDto"
+            }
+          },
+          "lastMessageRole": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "ADMIN"
+            ],
+            "nullable": true,
+            "description": "USER: waiting for support"
+          },
+          "lastMessageAt": {
+            "format": "date-time",
+            "type": "string"
+          },
           "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedAt": {
             "format": "date-time",
             "type": "string"
           }
@@ -23258,7 +23652,22 @@
           "reporterEmail",
           "status",
           "responses",
-          "createdAt"
+          "messages",
+          "lastMessageAt",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "SupportUserReplyDto": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "Your follow-up message"
+          }
+        },
+        "required": [
+          "message"
         ]
       },
       "SupportAcknowledgeDto": {
@@ -23266,7 +23675,7 @@
         "properties": {
           "message": {
             "type": "string",
-            "description": "Optional first reply; if given it is emailed to the reporter"
+            "description": "Optional first reply, shown in the in-app chat"
           }
         }
       },
@@ -23275,7 +23684,7 @@
         "properties": {
           "message": {
             "type": "string",
-            "description": "Sent to the reporter by email and kept on the ticket"
+            "description": "Shown to the reporter in their in-app support chat"
           }
         },
         "required": [

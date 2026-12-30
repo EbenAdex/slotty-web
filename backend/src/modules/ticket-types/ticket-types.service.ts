@@ -13,6 +13,8 @@ import { EventAvailabilityService } from './event-availability.service';
 import { TicketType, TicketTypeDocument } from './schemas/ticket-type.schema';
 
 const NON_EDITABLE_EVENT_STATUSES = [EventStatus.Ended, EventStatus.Cancelled, EventStatus.Suspended];
+/** Capacity at publish is the baseline from here on: increases need a capacity request. */
+const LOCKED_EVENT_STATUSES = [EventStatus.Published, EventStatus.SoldOut];
 
 @Injectable()
 export class TicketTypesService {
@@ -43,10 +45,13 @@ export class TicketTypesService {
     return tt;
   }
 
-  /** Validates host capacity limits and dates, then creates ticket types (inside the caller's transaction). */
+  /**
+   * Validates dates and order limits, then creates ticket types (inside the
+   * caller's transaction). There is no platform cap on capacity: hosts set
+   * any positive capacity, which becomes the locked baseline at publish.
+   */
   async createMany(event: EventDocument, dtos: CreateTicketTypeDto[], session: ClientSession): Promise<TicketTypeDocument[]> {
-    const cap = await this.capacityCapFor(event.hostId, session);
-    dtos.forEach((dto) => this.validate(dto, event, cap));
+    dtos.forEach((dto) => this.validate(dto, event));
     const names = dtos.map((d) => d.name.trim().toLowerCase());
     if (new Set(names).size !== names.length) throw AppException.badRequest(ErrorCode.ValidationFailed, 'Ticket type names must be unique');
     try {
@@ -81,11 +86,11 @@ export class TicketTypesService {
   }
 
   /**
-   * Updates a ticket type. Capacity rules (spec 6.7):
-   *  - Before the first sale the host may set any capacity within their cap,
-   *    but never below what is currently held in checkouts.
-   *  - After the first sale capacity cannot be edited directly: increases go
-   *    through a capacity request; decreases are never allowed.
+   * Updates a ticket type. Capacity rules:
+   *  - Before publishing (draft / in review, no sales): any positive capacity.
+   *  - Once published (or once anything has sold): the capacity at publish is
+   *    the baseline. Increases go through a capacity request (admin review);
+   *    reductions are allowed down to tickets sold + held in checkouts.
    */
   async update(event: EventDocument, ticketTypeId: string, dto: UpdateTicketTypeDto, actorId: string, session: ClientSession): Promise<TicketTypeDocument> {
     this.assertEventEditable(event);
@@ -100,18 +105,15 @@ export class TicketTypesService {
       maxPerOrder: dto.maxPerOrder ?? tt.maxPerOrder,
     };
     const capacityChanging = dto.capacity !== undefined && dto.capacity !== tt.capacity;
-    if (capacityChanging) {
-      const locked = !!tt.firstSoldAt || tt.soldCount > 0;
-      if (locked) {
-        throw AppException.unprocessable(
-          ErrorCode.CapacityReductionNotAllowed,
-          dto.capacity! > tt.capacity
-            ? 'Tickets have been sold, so capacity can only be increased through a capacity request'
-            : 'Capacity cannot be reduced after tickets have been sold',
-        );
-      }
+    const locked = LOCKED_EVENT_STATUSES.includes(event.status) || !!tt.firstSoldAt || tt.soldCount > 0;
+    if (capacityChanging && locked && dto.capacity! > tt.capacity) {
+      throw AppException.unprocessable(
+        ErrorCode.CapacityIncreaseRequiresRequest,
+        `Capacity can't be increased directly once an event is published. Submit a capacity increase request for "${tt.name}" (current capacity ${tt.capacity}) and Slotty will review it.`,
+        { currentCapacity: tt.capacity, requestedCapacity: dto.capacity },
+      );
     }
-    this.validate(merged, event, await this.capacityCapFor(event.hostId, session));
+    this.validate(merged, event);
 
     const { capacity, ...rest } = dto;
     const set: Record<string, unknown> = { ...rest };
@@ -120,14 +122,17 @@ export class TicketTypesService {
     const filter: Record<string, unknown> = { _id: tt._id };
     if (capacityChanging) {
       set.capacity = capacity;
-      // Atomic: only applies if still unsold and the new capacity covers current holds.
-      Object.assign(filter, { soldCount: 0, firstSoldAt: null, reservedCount: { $lte: capacity } });
+      // Atomic: never below tickets sold + held in checkouts at this moment.
+      Object.assign(filter, { $expr: { $lte: [{ $add: ['$soldCount', '$reservedCount'] }, capacity] } });
     }
     const updated = await this.ticketTypeModel.findOneAndUpdate(filter, { $set: set }, { new: true, session }).exec();
     if (!updated) {
+      const current = await this.ticketTypeModel.findById(tt._id, { soldCount: 1, reservedCount: 1 }).session(session).lean().exec();
+      const floor = (current?.soldCount ?? 0) + (current?.reservedCount ?? 0);
       throw AppException.conflict(
         ErrorCode.CapacityReductionNotAllowed,
-        'Capacity cannot be set below tickets already sold or held in checkout',
+        `Capacity can't go below ${floor}: that many tickets are already sold or held in checkout.`,
+        { minimumCapacity: floor },
       );
     }
     if (capacityChanging) {
@@ -140,7 +145,7 @@ export class TicketTypesService {
           targetId: tt.id,
           before: { capacity: tt.capacity },
           after: { capacity: updated.capacity },
-          metadata: { eventId: event.id, reason: 'host_edit_before_first_sale' },
+          metadata: { eventId: event.id, reason: locked ? 'host_reduction_after_publish' : 'host_edit_before_publish' },
         },
         session,
       );
@@ -156,22 +161,11 @@ export class TicketTypesService {
     return !!(await this.ticketTypeModel.exists({ eventId, $or: [{ soldCount: { $gt: 0 } }, { reservedCount: { $gt: 0 } }, { firstSoldAt: { $ne: null } }] }));
   }
 
-  private async capacityCapFor(hostId: Types.ObjectId, session?: ClientSession): Promise<number | null> {
-    return this.hosts.capacityCapFor(await this.hosts.getByUserId(hostId, session));
-  }
-
   private validate(
     dto: Pick<CreateTicketTypeDto, 'capacity' | 'salesStartAt' | 'salesEndAt' | 'minPerOrder' | 'maxPerOrder' | 'name'>,
     event: EventDocument,
-    cap: number | null,
   ): void {
-    if (cap !== null && dto.capacity > cap) {
-      throw AppException.unprocessable(
-        ErrorCode.CapacityLimitExceeded,
-        `Your account can offer up to ${cap} tickets per ticket type. Get verified or request more capacity after publishing.`,
-        { maxCapacity: cap },
-      );
-    }
+    if (!Number.isInteger(dto.capacity) || dto.capacity < 1) throw AppException.badRequest(ErrorCode.ValidationFailed, `${dto.name}: capacity must be a positive whole number`);
     const min = dto.minPerOrder ?? 1;
     const max = dto.maxPerOrder ?? 10;
     if (min > max) throw AppException.badRequest(ErrorCode.ValidationFailed, `${dto.name}: minimum per order cannot exceed maximum per order`);

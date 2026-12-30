@@ -6,11 +6,10 @@ import { IsEmail, IsIn, IsOptional, IsString, Length, Matches, MaxLength } from 
 import { ClientSession, FilterQuery, Model, mongo, Types } from 'mongoose';
 import { Permission } from '../../common/constants/permissions';
 import { ApiEnvelope, ApiErrors } from '../../common/decorators/api-envelope.decorator';
-import { AdminPermissions, CurrentUser, MaybeCurrentUser, OptionalAuth } from '../../common/decorators/auth.decorators';
+import { AdminPermissions, Authenticated, CurrentUser, MaybeCurrentUser, OptionalAuth } from '../../common/decorators/auth.decorators';
 import { AdminNoteDto } from '../../common/dto/admin-note.dto';
 import { ApiResult } from '../../common/dto/api-response';
 import { buildPaginationMeta, PaginationQueryDto } from '../../common/dto/pagination.dto';
-import { NotificationChannel } from '../../common/enums';
 import { AppException, ErrorCode } from '../../common/exceptions/app.exception';
 import type { AuthUser } from '../../common/interfaces/auth-user.interface';
 import { ParseObjectIdPipe } from '../../common/pipes/parse-object-id.pipe';
@@ -19,10 +18,23 @@ import { normalizeEmail } from '../../common/utils/identity.util';
 import { AuditAction } from '../audit-logs/audit-actions';
 import { AuditLogService } from '../audit-logs/audit-log.service';
 import { ActorType } from '../audit-logs/schemas/audit-log.schema';
-import { NotificationsService } from '../notifications/notifications.service';
-import { NotificationTemplate } from '../notifications/templates';
 
-import { MAX_MESSAGES_PER_EMAIL_PER_DAY, SUPPORT_CATEGORIES, SUPPORT_STATUSES, SUPPORT_TYPES, SupportStatus, SupportTicket, SupportTicketDocument, SupportType } from './support-ticket.schema';
+import {
+  MAX_MESSAGES_PER_EMAIL_PER_DAY,
+  SUPPORT_CATEGORIES,
+  SUPPORT_SENDER_ROLES,
+  SUPPORT_STATUSES,
+  SUPPORT_TYPES,
+  SupportMessage,
+  SupportSenderRole,
+  SupportStatus,
+  SupportTicket,
+  SupportTicketDocument,
+  SupportType,
+} from './support-ticket.schema';
+
+/** Name shown to users for every admin reply. */
+const SUPPORT_DISPLAY_NAME = 'Slotty Support';
 
 // ---- DTOs -------------------------------------------------------------------------
 
@@ -49,17 +61,30 @@ export class SupportQueryDto extends PaginationQueryDto {
 }
 
 export class SupportRespondDto {
-  @ApiProperty({ description: 'Sent to the reporter by email and kept on the ticket' }) @IsString() @Length(2, 5000) message!: string;
+  @ApiProperty({ description: 'Shown to the reporter in their in-app support chat' }) @IsString() @Length(2, 5000) message!: string;
 }
 
 export class SupportAcknowledgeDto {
-  @ApiPropertyOptional({ description: 'Optional first reply; if given it is emailed to the reporter' }) @IsOptional() @IsString() @Length(2, 5000) message?: string;
+  @ApiPropertyOptional({ description: 'Optional first reply, shown in the in-app chat' }) @IsOptional() @IsString() @Length(2, 5000) message?: string;
+}
+
+export class SupportUserReplyDto {
+  @ApiProperty({ description: 'Your follow-up message' }) @IsString() @Length(2, 5000) message!: string;
 }
 
 export class SupportResponseDto {
   @ApiProperty() message!: string;
   @ApiProperty() by!: string;
   @ApiProperty() at!: Date;
+}
+
+export class SupportMessageDto {
+  @ApiProperty() id!: string;
+  @ApiProperty({ enum: SUPPORT_SENDER_ROLES }) senderRole!: SupportSenderRole;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Admin view only' }) senderId!: string | null;
+  @ApiProperty() senderName!: string;
+  @ApiProperty() body!: string;
+  @ApiProperty() createdAt!: Date;
 }
 
 export class SupportTicketDto {
@@ -72,41 +97,81 @@ export class SupportTicketDto {
   @ApiProperty() reporterName!: string;
   @ApiProperty() reporterEmail!: string;
   @ApiPropertyOptional({ type: String, nullable: true }) orderReference!: string | null;
-  @ApiProperty({ enum: SUPPORT_STATUSES }) status!: string;
+  @ApiProperty({ enum: SUPPORT_STATUSES, description: 'NEW also means the user sent a follow-up that support has not answered yet' }) status!: string;
   @ApiPropertyOptional({ type: Date, nullable: true }) acknowledgedAt!: Date | null;
   @ApiPropertyOptional({ type: Date, nullable: true }) resolvedAt!: Date | null;
   @ApiPropertyOptional({ type: String, nullable: true }) resolutionNote!: string | null;
-  @ApiProperty({ type: [SupportResponseDto] }) responses!: SupportResponseDto[];
+  @ApiProperty({ type: [SupportResponseDto], description: 'Admin replies only (older clients). Use messages.' }) responses!: SupportResponseDto[];
+  @ApiProperty({ type: [SupportMessageDto], description: 'The full conversation, oldest first' }) messages!: SupportMessageDto[];
+  @ApiPropertyOptional({ enum: SUPPORT_SENDER_ROLES, nullable: true, description: 'USER: waiting for support' }) lastMessageRole!: SupportSenderRole | null;
+  @ApiProperty() lastMessageAt!: Date;
   @ApiProperty() createdAt!: Date;
+  @ApiProperty() updatedAt!: Date;
 }
 
-const toDto = (t: SupportTicketDocument): SupportTicketDto => ({
-  id: t.id,
-  reference: t.reference,
-  type: t.type,
-  category: t.category,
-  subject: t.subject,
-  details: t.details,
-  reporterName: t.reporterName,
-  reporterEmail: t.reporterEmail,
-  orderReference: t.orderReference ?? null,
-  status: t.status,
-  acknowledgedAt: t.acknowledgedAt ?? null,
-  resolvedAt: t.resolvedAt ?? null,
-  resolutionNote: t.resolutionNote ?? null,
-  responses: t.responses.map((r) => ({ message: r.message, by: String(r.by), at: r.at })),
-  createdAt: t.createdAt,
-});
+/**
+ * The conversation, oldest first. Tickets from before chat existed only have
+ * details + responses: they are presented (and, on the next message, stored)
+ * as a conversation, so every client sees the same thread.
+ */
+function conversationOf(t: SupportTicketDocument): SupportMessage[] {
+  if (t.messages?.length) return t.messages;
+  const legacy: SupportMessage[] = [
+    { _id: new Types.ObjectId(), senderRole: 'USER', senderId: t.reporterUserId ?? null, senderName: t.reporterName, body: t.details, createdAt: t.createdAt },
+    ...(t.responses ?? []).map((r) => ({ _id: new Types.ObjectId(), senderRole: 'ADMIN' as const, senderId: r.by, senderName: SUPPORT_DISPLAY_NAME, body: r.message, createdAt: r.at })),
+  ];
+  return legacy.sort((x, y) => x.createdAt.getTime() - y.createdAt.getTime());
+}
+
+/** `view: 'user'` hides admin identities. */
+const toDto = (t: SupportTicketDocument, view: 'admin' | 'user' = 'admin'): SupportTicketDto => {
+  const messages = conversationOf(t);
+  const last = messages[messages.length - 1];
+  return {
+    id: t.id,
+    reference: t.reference,
+    type: t.type,
+    category: t.category,
+    subject: t.subject,
+    details: t.details,
+    reporterName: t.reporterName,
+    reporterEmail: t.reporterEmail,
+    orderReference: t.orderReference ?? null,
+    status: t.status,
+    acknowledgedAt: t.acknowledgedAt ?? null,
+    resolvedAt: t.resolvedAt ?? null,
+    resolutionNote: t.resolutionNote ?? null,
+    responses: t.responses.map((r) => ({ message: r.message, by: view === 'admin' ? String(r.by) : SUPPORT_DISPLAY_NAME, at: r.at })),
+    messages: messages.map((m) => ({
+      // Presented legacy turns get a stable id from their position.
+      id: t.messages?.length ? String(m._id) : `${t.id}-${messages.indexOf(m)}`,
+      senderRole: m.senderRole,
+      senderId: view === 'admin' && m.senderId ? String(m.senderId) : null,
+      senderName: m.senderRole === 'ADMIN' && view === 'user' ? SUPPORT_DISPLAY_NAME : m.senderName,
+      body: m.body,
+      createdAt: m.createdAt,
+    })),
+    lastMessageRole: t.lastMessageRole ?? last?.senderRole ?? null,
+    lastMessageAt: t.lastMessageAt ?? last?.createdAt ?? t.createdAt,
+    createdAt: t.createdAt,
+    updatedAt: t.updatedAt,
+  };
+};
 
 // ---- Service ----------------------------------------------------------------------
 
+/**
+ * Support inbox as an in-app chat between the reporter and Slotty support.
+ * Nothing is emailed: replies appear in the user's chat (GET /support/messages/me).
+ * Messages are appended with optimistic concurrency (updatedAt), so two
+ * people writing at once never overwrite each other.
+ */
 @Injectable()
 export class SupportService {
   private readonly logger = new Logger(SupportService.name);
 
   constructor(
     @InjectModel(SupportTicket.name) private readonly ticketModel: Model<SupportTicket>,
-    private readonly notifications: NotificationsService,
     private readonly audit: AuditLogService,
   ) {}
 
@@ -114,10 +179,12 @@ export class SupportService {
     // Bots fill hidden fields: answer like a success, store nothing.
     if (dto.website) return { reference: `SUP-${randomReadableCode(8)}` };
     const email = normalizeEmail(dto.email);
+    // Limits NEW conversations only; follow-up replies have their own chat throttle.
     const recent = await this.ticketModel.countDocuments({ reporterEmail: email, createdAt: { $gte: new Date(Date.now() - 86_400_000) } });
     if (recent >= MAX_MESSAGES_PER_EMAIL_PER_DAY) {
       throw new AppException(ErrorCode.RateLimited, 'You have sent several messages today. We will reply to those first.', HttpStatus.TOO_MANY_REQUESTS);
     }
+    const now = new Date();
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const ticket = await this.ticketModel.create({
@@ -130,14 +197,9 @@ export class SupportService {
           reporterEmail: email,
           reporterUserId: user ? new Types.ObjectId(user.id) : null,
           orderReference: dto.orderReference?.toUpperCase() ?? null,
-        });
-        await this.notifications.queue({
-          channel: NotificationChannel.Email,
-          to: email,
-          userId: user?.id,
-          template: NotificationTemplate.SupportReceived,
-          variables: { name: ticket.reporterName, reference: ticket.reference, subject: ticket.subject },
-          dedupeKey: `support:${ticket.id}:received`,
+          messages: [{ senderRole: 'USER', senderId: user ? new Types.ObjectId(user.id) : null, senderName: dto.name.trim(), body: dto.details.trim(), createdAt: now }],
+          lastMessageRole: 'USER',
+          lastMessageAt: now,
         });
         return { reference: ticket.reference };
       } catch (error) {
@@ -155,53 +217,72 @@ export class SupportService {
       else if (/^SLT-/i.test(term)) filter.orderReference = term.toUpperCase();
       else filter.reporterEmail = normalizeEmail(term);
     }
-    // Unhandled first, oldest first within NEW, so nothing waits forever.
-    const sort: Record<string, 1 | -1> = query.status === 'NEW' ? { createdAt: 1 } : { createdAt: query.order === 'asc' ? 1 : -1 };
+    // Latest activity first: a user's follow-up moves the chat to the top.
+    const sort: Record<string, 1 | -1> = { updatedAt: query.order === 'asc' ? 1 : -1, _id: -1 };
     const [items, total] = await Promise.all([
       this.ticketModel.find(filter).sort(sort).skip(query.skip).limit(query.limit).exec(),
       this.ticketModel.countDocuments(filter),
     ]);
-    return ApiResult.paginated(items.map(toDto), buildPaginationMeta(query.page, query.limit, total));
+    return ApiResult.paginated(items.map((t) => toDto(t)), buildPaginationMeta(query.page, query.limit, total));
   }
 
+  // ---- User side ---------------------------------------------------------------------
+
+  async listMine(userId: string): Promise<SupportTicketDto[]> {
+    const items = await this.ticketModel.find({ reporterUserId: new Types.ObjectId(userId) }).sort({ updatedAt: -1, _id: -1 }).limit(200).exec();
+    return items.map((t) => toDto(t, 'user'));
+  }
+
+  async getMine(userId: string, id: string): Promise<SupportTicketDto> {
+    return toDto(await this.ownedOrThrow(userId, id), 'user');
+  }
+
+  /** A user's follow-up: back to NEW so support sees it at the top of the queue. */
+  async reply(user: AuthUser, id: string, body: string): Promise<SupportTicketDto> {
+    const ticket = await this.append(
+      () => this.ownedOrThrow(user.id, id),
+      (t) => {
+        if (t.status === 'RESOLVED') throw AppException.conflict(ErrorCode.Conflict, 'This conversation is resolved. Start a new message if you still need help.');
+        return {
+          message: { senderRole: 'USER', senderId: new Types.ObjectId(user.id), senderName: t.reporterName, body: body.trim() },
+          set: { status: 'NEW' },
+        };
+      },
+    );
+    return toDto(ticket, 'user');
+  }
+
+  // ---- Admin side --------------------------------------------------------------------
+
   async acknowledge(type: SupportType, id: string, admin: AuthUser, message?: string): Promise<SupportTicketDto> {
-    const ticket = await this.ticketModel
-      .findOneAndUpdate(
-        { _id: id, type, status: 'NEW' },
-        {
-          $set: { status: 'ACKNOWLEDGED', acknowledgedAt: new Date(), acknowledgedBy: new Types.ObjectId(admin.id) },
-          ...(message ? { $push: { responses: { message, by: new Types.ObjectId(admin.id), at: new Date() } } } : {}),
-        },
-        { new: true },
-      )
-      .exec();
-    if (!ticket) throw await this.missing(type, id, 'Only new messages can be acknowledged');
-    if (message) await this.emailReply(ticket, message);
+    const ticket = await this.append(
+      () => this.adminTicketOrThrow(type, id),
+      (t) => {
+        if (t.status !== 'NEW') throw AppException.conflict(ErrorCode.Conflict, 'Only new messages can be acknowledged');
+        return {
+          message: message ? this.adminMessage(admin, message) : null,
+          set: { status: 'ACKNOWLEDGED', acknowledgedAt: t.acknowledgedAt ?? new Date(), acknowledgedBy: t.acknowledgedBy ?? new Types.ObjectId(admin.id) },
+          response: message ? { message, by: new Types.ObjectId(admin.id) } : null,
+        };
+      },
+    );
     await this.record(admin, AuditAction.SupportAcknowledged, ticket, { replied: !!message });
     return toDto(ticket);
   }
 
   async respond(type: SupportType, id: string, admin: AuthUser, message: string): Promise<SupportTicketDto> {
-    const now = new Date();
-    const ticket = await this.ticketModel
-      .findOneAndUpdate(
-        { _id: id, type, status: { $ne: 'RESOLVED' } },
-        [
-          {
-            $set: {
-              responses: { $concatArrays: ['$responses', [{ message, by: new Types.ObjectId(admin.id), at: now }]] },
-              // A reply also acknowledges a new message.
-              status: { $cond: [{ $eq: ['$status', 'NEW'] }, 'ACKNOWLEDGED', '$status'] },
-              acknowledgedAt: { $ifNull: ['$acknowledgedAt', now] },
-              acknowledgedBy: { $ifNull: ['$acknowledgedBy', new Types.ObjectId(admin.id)] },
-            },
-          },
-        ],
-        { new: true },
-      )
-      .exec();
-    if (!ticket) throw await this.missing(type, id, 'This message is resolved; it can no longer be answered here');
-    await this.emailReply(ticket, message);
+    const ticket = await this.append(
+      () => this.adminTicketOrThrow(type, id),
+      (t) => {
+        if (t.status === 'RESOLVED') throw AppException.conflict(ErrorCode.Conflict, 'This message is resolved; it can no longer be answered here');
+        return {
+          message: this.adminMessage(admin, message),
+          // A reply also acknowledges a new message (or a user's follow-up).
+          set: { status: 'ACKNOWLEDGED', acknowledgedAt: t.acknowledgedAt ?? new Date(), acknowledgedBy: t.acknowledgedBy ?? new Types.ObjectId(admin.id) },
+          response: { message, by: new Types.ObjectId(admin.id) },
+        };
+      },
+    );
     await this.record(admin, AuditAction.SupportResponded, ticket, {});
     return toDto(ticket);
   }
@@ -215,14 +296,6 @@ export class SupportService {
       )
       .exec();
     if (!ticket) throw await this.missing(type, id, 'This message is already resolved');
-    await this.notifications.queue({
-      channel: NotificationChannel.Email,
-      to: ticket.reporterEmail,
-      userId: ticket.reporterUserId ?? undefined,
-      template: NotificationTemplate.SupportResolved,
-      variables: { reference: ticket.reference, subject: ticket.subject, note },
-      dedupeKey: `support:${ticket.id}:resolved`,
-    });
     await this.record(admin, AuditAction.SupportResolved, ticket, { note });
     return toDto(ticket);
   }
@@ -245,19 +318,57 @@ export class SupportService {
   async eraseFor(userId: Types.ObjectId, email: string | null | undefined, session?: ClientSession): Promise<void> {
     await this.ticketModel.updateMany(
       { $or: [{ reporterUserId: userId }, ...(email ? [{ reporterEmail: normalizeEmail(email) }] : [])] },
-      { $set: { reporterName: 'Deleted user', reporterEmail: 'erased@deleted.invalid', reporterUserId: null, subject: '[erased]', details: '[erased]', responses: [] } },
+      { $set: { reporterName: 'Deleted user', reporterEmail: 'erased@deleted.invalid', reporterUserId: null, subject: '[erased]', details: '[erased]', responses: [], messages: [] } },
       { session },
     );
   }
 
-  private async emailReply(ticket: SupportTicketDocument, message: string): Promise<void> {
-    await this.notifications.queue({
-      channel: NotificationChannel.Email,
-      to: ticket.reporterEmail,
-      userId: ticket.reporterUserId ?? undefined,
-      template: NotificationTemplate.SupportReply,
-      variables: { reference: ticket.reference, subject: ticket.subject, message },
-    });
+  private adminMessage(admin: AuthUser, body: string) {
+    return { senderRole: 'ADMIN' as const, senderId: new Types.ObjectId(admin.id), senderName: admin.fullName || SUPPORT_DISPLAY_NAME, body: body.trim() };
+  }
+
+  /**
+   * Appends a chat turn. Legacy tickets (no messages yet) get their history
+   * stored as a conversation first. Retries if someone else wrote meanwhile.
+   */
+  private async append(
+    load: () => Promise<SupportTicketDocument>,
+    decide: (t: SupportTicketDocument) => {
+      message: Omit<SupportMessage, '_id' | 'createdAt'> | null;
+      set: Record<string, unknown>;
+      response?: { message: string; by: Types.ObjectId } | null;
+    },
+  ): Promise<SupportTicketDocument> {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const t = await load();
+      const { message, set, response } = decide(t);
+      const now = new Date();
+      const messages = [...conversationOf(t)];
+      const update: Record<string, unknown> = { ...set };
+      if (message) {
+        messages.push({ _id: new Types.ObjectId(), ...message, createdAt: now });
+        Object.assign(update, { messages, lastMessageRole: message.senderRole, lastMessageAt: now });
+      } else if (!t.messages?.length) {
+        update.messages = messages;
+      }
+      const ops: Record<string, unknown> = { $set: update };
+      if (response) ops.$push = { responses: { ...response, at: now } };
+      const updated = await this.ticketModel.findOneAndUpdate({ _id: t._id, updatedAt: t.updatedAt }, ops, { new: true }).exec();
+      if (updated) return updated;
+    }
+    throw AppException.conflict(ErrorCode.Conflict, 'This conversation is busy. Please try again.');
+  }
+
+  private async ownedOrThrow(userId: string, id: string): Promise<SupportTicketDocument> {
+    const ticket = Types.ObjectId.isValid(id) ? await this.ticketModel.findOne({ _id: id, reporterUserId: new Types.ObjectId(userId) }).exec() : null;
+    if (!ticket) throw AppException.notFound('Conversation');
+    return ticket;
+  }
+
+  private async adminTicketOrThrow(type: SupportType, id: string): Promise<SupportTicketDocument> {
+    const ticket = await this.ticketModel.findOne({ _id: id, type }).exec();
+    if (!ticket) throw AppException.notFound(type === 'COMPLAINT' ? 'Complaint' : 'Message');
+    return ticket;
   }
 
   private async record(admin: AuthUser, action: string, ticket: SupportTicketDocument, metadata: Record<string, unknown>): Promise<void> {
@@ -281,12 +392,40 @@ export class SupportController {
   @Post()
   @ApiOperation({
     summary: 'Send a complaint or contact message (guests welcome)',
-    description: 'Emails the sender a reference. Rate-limited per IP and per email address.',
+    description: 'Starts a support conversation (no email is sent; signed-in users follow it under /support/messages/me). Rate-limited per IP and per email address.',
   })
   @ApiEnvelope(SupportReceiptDto, { status: HttpStatus.CREATED })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.TOO_MANY_REQUESTS)
   async create(@Body() dto: CreateSupportMessageDto, @MaybeCurrentUser() user: AuthUser | undefined): Promise<ApiResult<SupportReceiptDto>> {
-    return new ApiResult(await this.support.create(dto, user), 'Message received. We have emailed you a reference.');
+    return new ApiResult(await this.support.create(dto, user), 'Message received. Follow the conversation in Support.');
+  }
+
+  // 'me' routes are declared before ':id' routes.
+  @Authenticated()
+  @Get('me')
+  @ApiOperation({ summary: 'My support conversations (latest activity first)' })
+  @ApiEnvelope(SupportTicketDto, { isArray: true })
+  listMine(@CurrentUser() user: AuthUser): Promise<SupportTicketDto[]> {
+    return this.support.listMine(user.id);
+  }
+
+  @Authenticated()
+  @Get('me/:id')
+  @ApiOperation({ summary: 'One of my support conversations' })
+  @ApiEnvelope(SupportTicketDto)
+  @ApiErrors(HttpStatus.NOT_FOUND)
+  getMine(@CurrentUser() user: AuthUser, @Param('id', ParseObjectIdPipe) id: string): Promise<SupportTicketDto> {
+    return this.support.getMine(user.id, id);
+  }
+
+  @Authenticated()
+  @Throttle({ default: { limit: 30, ttl: 600_000 } })
+  @Post(':id/replies')
+  @ApiOperation({ summary: 'Reply in my support conversation', description: 'Moves the conversation back to NEW so support sees it first. 409 if resolved.' })
+  @ApiEnvelope(SupportTicketDto, { status: HttpStatus.CREATED })
+  @ApiErrors(HttpStatus.CONFLICT, HttpStatus.NOT_FOUND)
+  reply(@CurrentUser() user: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Body() dto: SupportUserReplyDto): Promise<SupportTicketDto> {
+    return this.support.reply(user, id, dto.message);
   }
 }
 
@@ -297,7 +436,7 @@ export class AdminComplaintsController {
 
   @AdminPermissions(Permission.SupportManage)
   @Get()
-  @ApiOperation({ summary: 'Complaints (filter status=NEW for the oldest unhandled first)' })
+  @ApiOperation({ summary: 'Complaints, latest activity first (status=NEW: unanswered, including user follow-ups)' })
   @ApiEnvelope(SupportTicketDto, { paginated: true })
   list(@Query() query: SupportQueryDto): Promise<ApiResult<SupportTicketDto[]>> {
     return this.support.list('COMPLAINT', query);
@@ -316,7 +455,7 @@ export class AdminComplaintsController {
   @AdminPermissions(Permission.SupportManage)
   @Post(':id/respond')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Reply to the reporter by email' })
+  @ApiOperation({ summary: 'Reply in the in-app chat' })
   @ApiEnvelope(SupportTicketDto)
   @ApiErrors(HttpStatus.CONFLICT, HttpStatus.NOT_FOUND)
   respond(@CurrentUser() user: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Body() dto: SupportRespondDto): Promise<SupportTicketDto> {
@@ -326,7 +465,7 @@ export class AdminComplaintsController {
   @AdminPermissions(Permission.SupportManage)
   @Post(':id/resolve')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Resolve a complaint (the note is emailed to the reporter)' })
+  @ApiOperation({ summary: 'Resolve a complaint (the note is shown in the chat)' })
   @ApiEnvelope(SupportTicketDto)
   @ApiErrors(HttpStatus.CONFLICT, HttpStatus.NOT_FOUND)
   resolve(@CurrentUser() user: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Body() dto: AdminNoteDto): Promise<SupportTicketDto> {
@@ -348,9 +487,19 @@ export class AdminContactMessagesController {
   }
 
   @AdminPermissions(Permission.SupportManage)
+  @Post(':id/acknowledge')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Acknowledge a contact message (optionally with a first reply)' })
+  @ApiEnvelope(SupportTicketDto)
+  @ApiErrors(HttpStatus.CONFLICT, HttpStatus.NOT_FOUND)
+  acknowledge(@CurrentUser() user: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Body() dto: SupportAcknowledgeDto): Promise<SupportTicketDto> {
+    return this.support.acknowledge('CONTACT', id, user, dto.message);
+  }
+
+  @AdminPermissions(Permission.SupportManage)
   @Post(':id/respond')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Reply to the sender by email' })
+  @ApiOperation({ summary: 'Reply in the in-app chat' })
   @ApiEnvelope(SupportTicketDto)
   @ApiErrors(HttpStatus.CONFLICT, HttpStatus.NOT_FOUND)
   respond(@CurrentUser() user: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Body() dto: SupportRespondDto): Promise<SupportTicketDto> {

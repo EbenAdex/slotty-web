@@ -22,7 +22,7 @@ describe('Disputes, breach register, support inbox, consents and admin sessions 
 
   const lastEmailTo = async (to: string) => {
     await ctx.jobs.runPending(QueueName.Notifications);
-    return [...ctx.email.outbox].reverse().find((m) => m.to === to);
+    return [...ctx.email.outbox].reverse().find((m) => m.to === to && !m.subject.startsWith('Your Slotty code'));
   };
   const webhook = (payload: Record<string, unknown>) => {
     const signed = ctx.payments.signedWebhook(payload);
@@ -117,12 +117,13 @@ describe('Disputes, breach register, support inbox, consents and admin sessions 
   });
 
   describe('support inbox', () => {
-    it('accepts public messages, rate-limits per email, and lets support reply and resolve by email', async () => {
+    it('accepts public messages, rate-limits per email, and lets support reply and resolve without any email', async () => {
       const body = { type: 'COMPLAINT', category: 'PAYMENT', subject: 'Charged twice', details: 'My card was debited twice for one ticket.', name: 'Ada Obi', email: 'Complainer@Example.com' };
       const sent = await ctx.http.post('/api/v1/support/messages').send(body).expect(201);
       const reference = sent.body.data.reference as string;
       expect(reference).toMatch(/^SUP-/);
-      expect((await lastEmailTo('complainer@example.com'))?.text).toContain(reference);
+      // Support stays in the app: nothing is emailed.
+      expect(await lastEmailTo('complainer@example.com')).toBeUndefined();
 
       // Hidden honeypot field: looks accepted, nothing is stored.
       await ctx.http.post('/api/v1/support/messages').send({ ...body, website: 'http://spam.example' }).expect(201);
@@ -141,14 +142,67 @@ describe('Disputes, breach register, support inbox, consents and admin sessions 
       const replied = await ctx.http.post(`/api/v1/admin/complaints/${complaint.id}/respond`).set(...bearer(support)).send({ message: 'Sorry about that.\n\nThe second debit will be reversed by your bank.' }).expect(200);
       expect(replied.body.data).toMatchObject({ status: 'ACKNOWLEDGED' });
       expect(replied.body.data.responses).toHaveLength(1);
-      expect((await lastEmailTo('complainer@example.com'))?.text).toContain('The second debit will be reversed');
+      expect(replied.body.data.messages.map((m: { senderRole: string }) => m.senderRole)).toEqual(['USER', 'ADMIN']);
 
       await ctx.http.post(`/api/v1/admin/complaints/${complaint.id}/resolve`).set(...bearer(support)).send({ note: 'Bank reversal confirmed by the buyer.' }).expect(200);
-      expect((await lastEmailTo('complainer@example.com'))?.subject).toContain('Resolved');
+      expect(await lastEmailTo('complainer@example.com')).toBeUndefined();
       await ctx.http.post(`/api/v1/admin/complaints/${complaint.id}/respond`).set(...bearer(support)).send({ message: 'One more thing' }).expect(409);
 
       const contacts = await ctx.http.get('/api/v1/admin/contact-messages').query({ search: 'complainer@example.com' }).set(...bearer(support)).expect(200);
       expect(contacts.body.data).toHaveLength(4);
+    });
+
+    it('works as a two-way chat between the signed-in user and support', async () => {
+      const user = await signIn(ctx, 'chatter@example.com');
+      const other = await signIn(ctx, 'nosy@example.com');
+      await ctx.http
+        .post('/api/v1/support/messages')
+        .set(...bearer(user))
+        .send({ type: 'COMPLAINT', category: 'TICKETS', subject: 'No QR code', details: 'My ticket email had no QR code in it.', name: 'Chat User', email: 'chatter@example.com' })
+        .expect(201);
+      const mine = await ctx.http.get('/api/v1/support/messages/me').set(...bearer(user)).expect(200);
+      expect(mine.body.data).toHaveLength(1);
+      const id = mine.body.data[0].id as string;
+      expect(mine.body.data[0].messages).toEqual([expect.objectContaining({ senderRole: 'USER', senderName: 'Chat User', body: 'My ticket email had no QR code in it.' })]);
+
+      // Strictly the owner's.
+      await ctx.http.get(`/api/v1/support/messages/me/${id}`).set(...bearer(other)).expect(404);
+      await ctx.http.post(`/api/v1/support/messages/${id}/replies`).set(...bearer(other)).send({ message: 'Hijack' }).expect(404);
+      await ctx.http.get('/api/v1/support/messages/me').expect(401);
+
+      await ctx.http.post(`/api/v1/admin/complaints/${id}/acknowledge`).set(...bearer(support)).send({ message: 'Looking into it now.' }).expect(200);
+      const seen = await ctx.http.get(`/api/v1/support/messages/me/${id}`).set(...bearer(user)).expect(200);
+      expect(seen.body.data).toMatchObject({ status: 'ACKNOWLEDGED', lastMessageRole: 'ADMIN' });
+      // Users see "Slotty Support", never the admin's identity.
+      expect(seen.body.data.messages[1]).toMatchObject({ senderRole: 'ADMIN', senderName: 'Slotty Support', senderId: null, body: 'Looking into it now.' });
+
+      // A follow-up goes back to NEW and to the top of the admin queue; it does not count against the 5-per-day limit.
+      for (let i = 0; i < 6; i++) await ctx.http.post(`/api/v1/support/messages/${id}/replies`).set(...bearer(user)).send({ message: `Still nothing (${i})` }).expect(201);
+      const queue = await ctx.http.get('/api/v1/admin/complaints').query({ status: 'NEW' }).set(...bearer(support)).expect(200);
+      expect(queue.body.data[0]).toMatchObject({ id, status: 'NEW', lastMessageRole: 'USER' });
+      expect(queue.body.data[0].messages).toHaveLength(8);
+
+      await ctx.http.post(`/api/v1/admin/complaints/${id}/respond`).set(...bearer(support)).send({ message: 'Resent your tickets.' }).expect(200);
+      await ctx.http.post(`/api/v1/admin/complaints/${id}/resolve`).set(...bearer(support)).send({ note: 'Tickets resent.' }).expect(200);
+      const closed = await ctx.http.post(`/api/v1/support/messages/${id}/replies`).set(...bearer(user)).send({ message: 'Thanks!' }).expect(409);
+      expect(closed.body.error.code).toBe('CONFLICT');
+      expect(await lastEmailTo('chatter@example.com')).toBeUndefined();
+    });
+
+    it('turns pre-chat tickets (details + responses only) into a conversation', async () => {
+      const user = await signIn(ctx, 'legacy@example.com');
+      const at = new Date(Date.now() - 3600_000);
+      const inserted = await ctx.connection.collection('support_tickets').insertOne({
+        reference: 'SUP-J9PKAMKQ', type: 'CONTACT', category: 'OTHER', subject: 'Old one', details: 'Before chat existed.',
+        reporterName: 'Legacy User', reporterEmail: 'legacy@example.com', reporterUserId: new Types.ObjectId(user.userId), status: 'ACKNOWLEDGED',
+        responses: [{ message: 'Old admin reply', by: new Types.ObjectId(), at }], createdAt: new Date(at.getTime() - 60_000), updatedAt: at,
+      });
+      const id = String(inserted.insertedId);
+      const view = await ctx.http.get(`/api/v1/support/messages/me/${id}`).set(...bearer(user)).expect(200);
+      expect(view.body.data.messages.map((m: { senderRole: string; body: string }) => [m.senderRole, m.body])).toEqual([['USER', 'Before chat existed.'], ['ADMIN', 'Old admin reply']]);
+      const replied = await ctx.http.post(`/api/v1/support/messages/${id}/replies`).set(...bearer(user)).send({ message: 'Following up' }).expect(201);
+      expect(replied.body.data.messages).toHaveLength(3);
+      expect((await ctx.connection.collection('support_tickets').findOne({ _id: inserted.insertedId }))!.messages).toHaveLength(3);
     });
   });
 

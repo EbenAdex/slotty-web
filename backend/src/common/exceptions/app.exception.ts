@@ -28,6 +28,8 @@ export enum ErrorCode {
   CapacityExceeded = 'CAPACITY_EXCEEDED',
   CapacityLimitExceeded = 'HOST_CAPACITY_LIMIT_EXCEEDED',
   CapacityReductionNotAllowed = 'CAPACITY_REDUCTION_NOT_ALLOWED',
+  /** Published events: raise capacity through a capacity request. */
+  CapacityIncreaseRequiresRequest = 'CAPACITY_INCREASE_REQUIRES_REQUEST',
   OrderQuantityInvalid = 'ORDER_QUANTITY_INVALID',
   TooManyPendingOrders = 'TOO_MANY_PENDING_ORDERS',
   ReservationExpired = 'RESERVATION_EXPIRED',

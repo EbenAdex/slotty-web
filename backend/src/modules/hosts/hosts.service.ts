@@ -298,13 +298,13 @@ export class HostsService implements OnModuleInit, ApprovalHandler {
     return profile;
   }
 
-  /** Max capacity per ticket type for this host (null = no cap). */
-  async capacityCapFor(profile: Pick<HostProfile, 'verificationStatus' | 'maxCapacityOverride'>): Promise<number | null> {
-    if (profile.maxCapacityOverride) return profile.maxCapacityOverride;
-    const limits = await this.settings.get('hostLimits');
-    return profile.verificationStatus === HostVerificationStatus.Verified
-      ? limits.verifiedMaxCapacityPerTicketType
-      : limits.unverifiedMaxCapacityPerTicketType;
+  /**
+   * Platform cap on capacity per ticket type. There is none: hosts set any
+   * capacity before publishing, and increases after publishing go through a
+   * capacity request. Kept (always null) for API compatibility.
+   */
+  async capacityCapFor(_profile: Pick<HostProfile, 'verificationStatus' | 'maxCapacityOverride'>): Promise<number | null> {
+    return null;
   }
 
   isVerified(profile: Pick<HostProfile, 'verificationStatus'>): boolean {

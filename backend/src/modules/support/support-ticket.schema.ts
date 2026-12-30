@@ -18,6 +18,21 @@ export class SupportResponse {
 }
 export const SupportResponseSchema = SchemaFactory.createForClass(SupportResponse);
 
+export const SUPPORT_SENDER_ROLES = ['USER', 'ADMIN'] as const;
+export type SupportSenderRole = (typeof SUPPORT_SENDER_ROLES)[number];
+
+/** One turn in the in-app chat between the reporter and Slotty support. */
+@Schema()
+export class SupportMessage {
+  _id!: Types.ObjectId;
+  @Prop({ type: String, enum: SUPPORT_SENDER_ROLES, required: true }) senderRole!: SupportSenderRole;
+  @Prop({ type: Types.ObjectId, ref: 'User' }) senderId?: Types.ObjectId | null;
+  @Prop({ required: true, maxlength: 120 }) senderName!: string;
+  @Prop({ required: true, maxlength: 5000 }) body!: string;
+  @Prop({ required: true }) createdAt!: Date;
+}
+export const SupportMessageSchema = SchemaFactory.createForClass(SupportMessage);
+
 /** One support inbox: complaints and contact messages, distinguished by type. */
 @Schema({ collection: 'support_tickets', timestamps: true })
 export class SupportTicket {
@@ -36,7 +51,13 @@ export class SupportTicket {
   @Prop({ type: Date }) resolvedAt?: Date | null;
   @Prop({ type: Types.ObjectId, ref: 'User' }) resolvedBy?: Types.ObjectId | null;
   @Prop({ type: String, maxlength: 2000 }) resolutionNote?: string | null;
+  /** Admin replies only (kept for older clients); the full conversation is in messages. */
   @Prop({ type: [SupportResponseSchema], default: [] }) responses!: SupportResponse[];
+  /** The whole conversation, oldest first. Tickets from before chat have [] (see presenter). */
+  @Prop({ type: [SupportMessageSchema], default: [] }) messages!: SupportMessage[];
+  /** Who spoke last: USER means the ticket is waiting for support. */
+  @Prop({ type: String, enum: SUPPORT_SENDER_ROLES }) lastMessageRole?: SupportSenderRole | null;
+  @Prop({ type: Date }) lastMessageAt?: Date | null;
   createdAt!: Date;
   updatedAt!: Date;
 }
@@ -45,3 +66,5 @@ export const SupportTicketSchema = SchemaFactory.createForClass(SupportTicket);
 SupportTicketSchema.index({ type: 1, status: 1, createdAt: -1 });
 SupportTicketSchema.index({ reporterEmail: 1, createdAt: -1 });
 SupportTicketSchema.index({ reporterUserId: 1 }, { partialFilterExpression: { reporterUserId: { $type: 'objectId' } } });
+SupportTicketSchema.index({ type: 1, updatedAt: -1 });
+SupportTicketSchema.index({ reporterUserId: 1, updatedAt: -1 }, { partialFilterExpression: { reporterUserId: { $type: 'objectId' } } });

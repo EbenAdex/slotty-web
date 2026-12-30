@@ -99,6 +99,9 @@ export class CapacityRequestsService {
   async create(hostId: string, eventId: string, ticketTypeId: string, dto: CreateCapacityRequestDto): Promise<CapacityRequestDocument> {
     const event = await this.events.getOwned(hostId, eventId);
     if (!OPEN_EVENT_STATUSES.includes(event.status)) throw AppException.unprocessable(ErrorCode.EventInvalidTransition, `Event is ${event.status}`);
+    if (event.status === EventStatus.Draft || event.status === EventStatus.PendingReview) {
+      throw AppException.unprocessable(ErrorCode.EventInvalidTransition, 'This event is not published yet: edit the ticket capacity directly.');
+    }
     const tt = await this.ticketTypes.getForEvent(event._id, ticketTypeId);
     if (dto.requestedCapacity <= tt.capacity) {
       throw AppException.unprocessable(ErrorCode.CapacityReductionNotAllowed, 'Requested capacity must be higher than the current capacity');

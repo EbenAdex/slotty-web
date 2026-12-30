@@ -61,6 +61,22 @@ describe('Events (integration)', () => {
     expect(pub.body.data.venue).toEqual(expect.objectContaining({ name: 'Eko Hall', city: 'Lagos', country: 'NG' }));
   });
 
+  it('says exactly which fields failed validation', async () => {
+    const res = await ctx.http
+      .post('/api/v1/host/events')
+      .set(...bearer(host))
+      .send({ title: 'Detty december', description: 'gold and pink', category: 'music', isVirtual: false, ticketTypes: [{ name: 'Regular', priceMinor: 0, capacity: 0 }], hacker: true })
+      .expect(400);
+    expect(res.body.error.code).toBe('VALIDATION_FAILED');
+    expect(res.body.message).not.toBe('Validation failed');
+    const fields = (res.body.error.details as { field: string; message: string }[]).map((d) => d.field);
+    expect(fields).toEqual(expect.arrayContaining(['description', 'startAt', 'endAt', 'ticketTypes.0.capacity', 'hacker']));
+    const description = res.body.error.details.find((d: { field: string }) => d.field === 'description');
+    expect(description.message).toMatch(/^description must be at least \d+ characters long$/);
+    expect(res.body.error.details.find((d: { field: string }) => d.field === 'hacker').message).toBe('hacker is not an accepted field');
+    expect(res.body.message).toMatch(/\(and \d+ more problems\)$/);
+  });
+
   it('validates schedule, city and refund policy', async () => {
     const past = { ...baseEvent(), startAt: new Date(Date.now() - 86_400_000).toISOString() };
     await ctx.http.post('/api/v1/host/events').set(...bearer(host)).send(past).expect(400);

@@ -4,6 +4,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, OpenAPIObject, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { AllExceptionsFilter } from '../common/filters/all-exceptions.filter';
+import { validationExceptionFactory } from '../common/validation/validation-errors';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { AppConfig } from '../config/configuration';
@@ -48,6 +49,8 @@ export function configureApp(app: NestExpressApplication): void {
       transform: true,
       transformOptions: { enableImplicitConversion: false },
       stopAtFirstError: false,
+      // Readable summary in `message`, every field problem in error.details.
+      exceptionFactory: validationExceptionFactory,
     }),
   );
   app.useGlobalFilters(new AllExceptionsFilter());

@@ -131,25 +131,13 @@ describe('Checkout and hard capacity limit (integration)', () => {
     expect(res.body.error.code).toBe('ORDER_QUANTITY_INVALID');
   });
 
-  it('blocks direct capacity edits after the first sale and never allows lowering below sold', async () => {
-    const { eventId, ticketTypeIds } = await createPublishedEvent(ctx, host, [{ name: 'Locked', priceMinor: 0, capacity: 5 }]);
-    // Before sales: host may edit freely (within the cap).
-    await ctx.http.patch(`/api/v1/host/events/${eventId}/ticket-types/${ticketTypeIds[0]}`).set(...bearer(host)).send({ capacity: 6 }).expect(200);
-    await ctx.http.post('/api/v1/checkout').send(checkoutBody(eventId, [{ ticketTypeId: ticketTypeIds[0], quantity: 2 }], 'lock@example.com')).expect(201);
-
-    const up = await ctx.http.patch(`/api/v1/host/events/${eventId}/ticket-types/${ticketTypeIds[0]}`).set(...bearer(host)).send({ capacity: 10 }).expect(422);
-    expect(up.body.error.code).toBe('CAPACITY_REDUCTION_NOT_ALLOWED');
-    await ctx.http.patch(`/api/v1/host/events/${eventId}/ticket-types/${ticketTypeIds[0]}`).set(...bearer(host)).send({ capacity: 1 }).expect(422);
-    expect(await ticketType(ticketTypeIds[0])).toMatchObject({ capacity: 6, soldCount: 2 });
-  });
-
-  it('caps unverified hosts and lets admins approve a different capacity', async () => {
-    const tooBig = await ctx.http
+  it('has no platform cap before publishing: any capacity on create, tier edits and publish', async () => {
+    const draft = await ctx.http
       .post('/api/v1/host/events')
       .set(...bearer(host))
       .send({
-        title: 'Too Big',
-        description: 'An event that asks for more capacity than allowed.',
+        title: 'Big Draft',
+        description: 'An unverified host sets large capacities before publishing.',
         category: 'music',
         isVirtual: false,
         venue: { name: 'Hall', address: '2 Test Street', city: 'Lagos' },
@@ -157,9 +145,46 @@ describe('Checkout and hard capacity limit (integration)', () => {
         endAt: new Date(Date.now() + 86_400_000 * 3 + 3600_000).toISOString(),
         ticketTypes: [{ name: 'Huge', priceMinor: 0, capacity: 5000 }],
       })
+      .expect(201);
+    const eventId = draft.body.data.id as string;
+    const huge = draft.body.data.ticketTypes[0].id as string;
+    // Draft: raise or lower freely, and add more tiers.
+    await ctx.http.patch(`/api/v1/host/events/${eventId}/ticket-types/${huge}`).set(...bearer(host)).send({ capacity: 20_000 }).expect(200);
+    await ctx.http.patch(`/api/v1/host/events/${eventId}/ticket-types/${huge}`).set(...bearer(host)).send({ capacity: 2_000 }).expect(200);
+    await ctx.http.post(`/api/v1/host/events/${eventId}/ticket-types`).set(...bearer(host)).send({ name: 'VIP', priceMinor: 0, capacity: 1_000 }).expect(201);
+    // Capacity requests are only for published events.
+    await ctx.http
+      .post(`/api/v1/host/events/${eventId}/ticket-types/${huge}/capacity-requests`)
+      .set(...bearer(host))
+      .send({ requestedCapacity: 3_000, reason: 'Bigger hall booked' })
       .expect(422);
-    expect(tooBig.body.error.code).toBe('HOST_CAPACITY_LIMIT_EXCEEDED');
+    await ctx.http.post(`/api/v1/host/events/${eventId}/publish`).set(...bearer(host)).expect(200);
+    expect(await ticketType(huge)).toMatchObject({ capacity: 2_000 });
+    const me = await ctx.http.get('/api/v1/hosts/me').set(...bearer(host)).expect(200);
+    expect(me.body.data.maxCapacityPerTicketType).toBeNull();
+  });
 
+  it('after publishing, blocks direct increases and allows reductions down to sold + held', async () => {
+    const { eventId, ticketTypeIds } = await createPublishedEvent(ctx, host, [{ name: 'Locked', priceMinor: 0, capacity: 10 }]);
+    const path = `/api/v1/host/events/${eventId}/ticket-types/${ticketTypeIds[0]}`;
+    // Published, no sales yet: increases still need a request.
+    const up = await ctx.http.patch(path).set(...bearer(host)).send({ capacity: 11 }).expect(422);
+    expect(up.body.error).toMatchObject({ code: 'CAPACITY_INCREASE_REQUIRES_REQUEST', details: { currentCapacity: 10, requestedCapacity: 11 } });
+    expect(up.body.message).toContain('capacity increase request');
+
+    await ctx.http.post('/api/v1/checkout').send(checkoutBody(eventId, [{ ticketTypeId: ticketTypeIds[0], quantity: 2 }], 'lock@example.com')).expect(201);
+    // Reductions are fine down to the 2 held in checkout...
+    await ctx.http.patch(path).set(...bearer(host)).send({ capacity: 4 }).expect(200);
+    await ctx.http.patch(path).set(...bearer(host)).send({ capacity: 2 }).expect(200);
+    // ...but never below.
+    const below = await ctx.http.patch(path).set(...bearer(host)).send({ capacity: 1 }).expect(409);
+    expect(below.body.error).toMatchObject({ code: 'CAPACITY_REDUCTION_NOT_ALLOWED', details: { minimumCapacity: 2 } });
+    expect(await ticketType(ticketTypeIds[0])).toMatchObject({ capacity: 2 });
+    // Other fields stay editable.
+    await ctx.http.patch(path).set(...bearer(host)).send({ name: 'Locked Tier' }).expect(200);
+  });
+
+  it('raises published capacity through a capacity request that an admin approves', async () => {
     const { eventId, ticketTypeIds } = await createPublishedEvent(ctx, host, [{ name: 'Growable', priceMinor: 0, capacity: 100 }]);
     await ctx.http.post('/api/v1/checkout').send(checkoutBody(eventId, [{ ticketTypeId: ticketTypeIds[0], quantity: 1 }], 'grow@example.com')).expect(201);
 

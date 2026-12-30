@@ -65,8 +65,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
         const raw = (response as { message: unknown }).message;
         // class-validator produces an array of messages from ValidationPipe.
         if (Array.isArray(raw)) {
-          message = 'Validation failed';
-          details = raw;
+          // Normally handled by validationExceptionFactory; keep the real messages if not.
+          const list = raw.map(String);
+          message = list.length ? `${list[0]}${list.length > 1 ? ` (and ${list.length - 1} more)` : ''}` : 'Some fields are not valid';
+          details = list.map((m) => ({ field: m.split(' ')[0], message: m }));
         } else if (typeof raw === 'string') {
           message = raw;
         }
@@ -93,8 +95,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
         status: HttpStatus.BAD_REQUEST,
         body: {
           success: false,
-          message: 'Validation failed',
-          error: { code: ErrorCode.ValidationFailed, details: Object.values(exception.errors).map((e) => e.message) },
+          message: Object.values(exception.errors)[0]?.message ?? 'Some fields are not valid',
+          error: { code: ErrorCode.ValidationFailed, details: Object.values(exception.errors).map((e) => ({ field: e.path, message: e.message })) },
         },
       };
     }

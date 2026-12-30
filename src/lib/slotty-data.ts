@@ -152,7 +152,7 @@ export const HOST_EVENTS_DATA: HostEventRecord[] = [
     hardCapacity: 500,
     checkedInCount: 319,
     grossRevenueNgn: 7230000,
-    platformFeesNgn: 60250, // 0.5% + ₦50 per ticket
+   platformFeesNgn: 60250, // mock platform fee
   },
   {
     id: "evt-002",

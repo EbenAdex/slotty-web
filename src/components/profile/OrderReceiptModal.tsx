@@ -46,7 +46,7 @@ Event Date: ${formatDate(order.startDate)}
 
 PRICE BREAKDOWN:
 Ticket Base Price: ${formatCurrency(order.unitPrice)}
-Platform Fee (0.5% + ₦50): ${formatCurrency(order.platformFee)}
+Service / Processing Fee: ${formatCurrency(order.platformFee)}
 --------------------------------------------------
 TOTAL PAID: ${formatCurrency(order.totalPrice)}
 ==================================================
@@ -133,7 +133,7 @@ Slotty Africa Limited • All rights reserved
             </div>
 
             <div className="flex justify-between py-1 text-slate-600">
-              <span>Slotty Service Fee (0.5% + ₦50)</span>
+              <span>Service / Processing Fee</span>
               <span>{formatCurrency(order.platformFee)}</span>
             </div>
 

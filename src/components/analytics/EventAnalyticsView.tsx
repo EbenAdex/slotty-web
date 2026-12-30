@@ -80,7 +80,7 @@ export function EventAnalyticsView({ analytics, attendees }: EventAnalyticsViewP
 
         <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm space-y-2">
           <div className="flex justify-between items-center text-slate-500 text-xs font-semibold">
-            <span>Slotty Fees (0.5% + ₦50)</span>
+            <span>Slotty Fees (5%)</span>
             <PieChart className="h-4 w-4 text-amber-500" />
           </div>
           <p className="text-2xl font-black text-amber-600">{formatCurrency(analytics.totalSlottyFees)}</p>

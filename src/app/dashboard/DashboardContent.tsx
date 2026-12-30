@@ -26,7 +26,7 @@ export default function DashboardContent() {
         </div>
         <div className="bg-stone-900 border border-stone-800 p-5 rounded-2xl">
           <span className="text-[10px] font-mono text-stone-400 uppercase font-bold block">Platform Fee Rate</span>
-          <span className="text-2xl font-black font-mono text-stone-300">0.5% + ₦50</span>
+          <span className="text-2xl font-black font-mono text-stone-300">5%</span>
         </div>
       </div>
     </div>

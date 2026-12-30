@@ -126,8 +126,8 @@ export default function AdminOverviewPage() {
             Operations Overview
           </h1>
         </div>
-        <p className="font-mono text-xs text-white/50">
-          Model 3 Pricing Active • 2.5% + ₦100 Buyer Fee
+       <p className="font-mono text-xs text-white/50">
+          5% Host Commission • Buyer Pays Paystack Processing Fee
         </p>
       </div>
 
@@ -220,7 +220,7 @@ export default function AdminOverviewPage() {
         {/* Needs Attention List */}
         <section
           aria-labelledby="needs-attention-heading"
-          className="xl:col-span-7 rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 space-y-4"
+          className="xl:col-span-7 min-w-0 rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 space-y-4"
         >
           <div className="flex items-center justify-between border-b border-dashed border-white/15 pb-3">
             <div>
@@ -302,12 +302,13 @@ export default function AdminOverviewPage() {
         </section>
 
         {/* 30-Day Sales & Sign-Ups Chart */}
+        {/* 30-Day Sales & Sign-Ups Chart */}
         <section
           aria-labelledby="thirty-day-chart-heading"
-          className="xl:col-span-5 rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 flex flex-col justify-between space-y-4"
+          className="xl:col-span-5 min-w-0 overflow-hidden rounded-2xl border border-white/15 bg-[#0f0f0f] p-5 flex flex-col justify-between space-y-4"
         >
           <div className="flex items-start justify-between gap-2 border-b border-dashed border-white/15 pb-3">
-            <div>
+            <div className="min-w-0">
               <h2
                 id="thirty-day-chart-heading"
                 className="font-mono text-sm font-extrabold uppercase text-white"
@@ -318,34 +319,73 @@ export default function AdminOverviewPage() {
             </div>
           </div>
 
-          <div className="flex h-48 items-end gap-2 pt-4" role="img" aria-label="30-day sales and sign-ups bar chart">
+          <div className="min-w-0 w-full pt-2">
             {dailySeries.length === 0 ? (
-              <div className="flex h-32 w-full items-center justify-center font-mono text-xs text-white/50">
+              <div className="flex h-40 w-full items-center justify-center font-mono text-xs text-white/50">
                 No daily dashboard data available
               </div>
-            ) : dailySeries.map((point) => {
-              const heightPct = Math.max(
-                12,
-                Math.round((point.grossSalesMinor / maxChartSales) * 100)
-              );
-              const dayLabel = new Date(`${point.date}T00:00:00`).toLocaleDateString(
-                "en-NG",
-                { day: "numeric", month: "short" }
-              );
-              return (
-                <div key={point.date} className="flex flex-1 flex-col items-center gap-1.5">
-                  <span className="font-mono text-[9px] text-[#9ee04a]">+{point.newSignups}</span>
-                  <div className="flex h-32 w-full items-end rounded-t-md bg-white/5 p-0.5">
-                    <div
-                      style={{ height: `${heightPct}%` }}
-                      title={`${dayLabel}: ${formatNairaFromMinor(point.grossSalesMinor)} • ${point.newSignups} sign-ups`}
-                      className="w-full rounded-t bg-[#9ee04a] transition-all"
-                    />
-                  </div>
-                  <span className="font-mono text-[9px] text-white/50">{dayLabel}</span>
+            ) : (
+              <div className="w-full space-y-2">
+                <div
+                  className="flex h-40 w-full items-end gap-[3px] pt-4 px-0.5"
+                  role="img"
+                  aria-label="30-day sales and sign-ups bar chart"
+                >
+                  {dailySeries.map((point) => {
+                    const heightPct =
+                      point.grossSalesMinor > 0
+                        ? Math.max(
+                            10,
+                            Math.round((point.grossSalesMinor / maxChartSales) * 100)
+                          )
+                        : 4;
+                    const dayLabel = new Date(`${point.date}T00:00:00`).toLocaleDateString(
+                      "en-NG",
+                      { day: "numeric", month: "short" }
+                    );
+                    return (
+                      <div
+                        key={point.date}
+                        title={`${dayLabel}: ${formatNairaFromMinor(point.grossSalesMinor)} • +${point.newSignups} sign-up${point.newSignups === 1 ? "" : "s"}`}
+                        className="group relative flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1"
+                      >
+                        <span className="h-3 font-mono text-[8px] leading-none text-[#9ee04a] whitespace-nowrap">
+                          {point.newSignups > 0 ? `+${point.newSignups}` : ""}
+                        </span>
+                        <div className="flex h-32 w-full items-end rounded-t-sm bg-white/5 overflow-hidden">
+                          <div
+                            style={{ height: `${heightPct}%` }}
+                            className={`w-full rounded-t-sm transition-all ${
+                              point.grossSalesMinor > 0
+                                ? "bg-[#9ee04a] group-hover:bg-[#b7f06e]"
+                                : "bg-white/15 group-hover:bg-white/30"
+                            }`}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              );
-            })}
+
+                <div className="flex items-center justify-between font-mono text-[10px] text-white/50">
+                  {[0, 0.25, 0.5, 0.75, 1]
+                    .map((ratio) => Math.round(ratio * (dailySeries.length - 1)))
+                    .filter((idx, pos, arr) => arr.indexOf(idx) === pos)
+                    .map((idx) => {
+                      const point = dailySeries[idx];
+                      const label = new Date(`${point.date}T00:00:00`).toLocaleDateString(
+                        "en-NG",
+                        { day: "numeric", month: "short" }
+                      );
+                      return (
+                        <span key={point.date} className="whitespace-nowrap">
+                          {label}
+                        </span>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center justify-between border-t border-dashed border-white/15 pt-3 font-mono text-[11px] text-white/65">

@@ -18,7 +18,7 @@ const keyPoints = [
   },
   {
     topic: "Price",
-    text: "Before you pay, you see the full total, including our Service Fee and any taxes. That is all you pay.",
+   text: "Before you pay, you see the full total, including any applicable Processing Fee, Service Fee, and taxes. That is all you pay.",
   },
   {
     topic: "Our fees",
@@ -157,7 +157,7 @@ const sections: Section[] = [
         items: [
           [
             "5.1",
-            "**Price.** Before you pay, we show the total in naira. It lists the ticket price, our Service Fee and any taxes, and then the total. You pay only that total.",
+           "**Price.** Before you pay, we show the total in naira. It lists the ticket price, any Processing or Service Fee, and any taxes, and then the total. You pay only that total.",
           ],
           [
             "5.2",
@@ -230,7 +230,11 @@ const sections: Section[] = [
           ["7.1", "**Free tickets** carry no Slotty fee."],
           [
             "7.2",
-            "**Service Fee.** On paid tickets, the buyer pays a Slotty Service Fee on top of the ticket price. At the date of these terms, it is 2.5% of the ticket subtotal plus ₦100 per order. It is shown as “Service Fee” at checkout. It covers payment processing and the running of the Platform.",
+            "**Processing Fee (Buyer).** On paid tickets, the buyer pays Paystack’s payment processing fee on top of the ticket price, shown as “Processing Fee” at checkout. For local card payments, this is currently grossed up at 1.5% + ₦100 (the ₦100 flat fee is waived on orders under ₦2,500), capped at ₦2,000.",
+          ],
+          [
+            "7.3",
+            "**Host Commission.** At the date of these terms, Slotty charges Hosts a 5% commission on paid ticket sales. It is deducted from the ticket price before payout, so Hosts receive 95% of the ticket price they set.",
           ],
         ],
       },
@@ -238,19 +242,16 @@ const sections: Section[] = [
         k: "table",
         head: ["Example at today’s fee", "Amount"],
         rows: [
-          ["Ticket price (set by the Host)", "₦5,000"],
-          ["Service Fee (2.5% = ₦125, plus ₦100)", "₦225"],
-          ["Total the buyer pays", "₦5,225"],
-          ["Amount the Host receives", "₦5,000"],
+          ["Ticket price (set by the Host)", "₦5,000.00"],
+          ["Processing Fee (buyer pays Paystack, grossed up)", "₦177.66"],
+          ["Total the buyer pays", "₦5,177.66"],
+          ["Slotty Host Commission (5% of ₦5,000)", "₦250.00"],
+          ["Amount the Host receives (95%)", "₦4,750.00"],
         ],
       },
       {
         k: "c",
         items: [
-          [
-            "7.3",
-            "**Hosts.** At the date of these terms, Hosts receive 100% of the ticket price they set. We do not take a commission from it.",
-          ],
           [
             "7.4",
             "We do not add any other charge at checkout. If we ever add one, we show it separately before you pay.",
@@ -260,7 +261,7 @@ const sections: Section[] = [
       {
         k: "callout",
         n: "7.5 Our right to change fees",
-        t: "Slotty may increase, reduce or restructure its fees at any time, with or without notice to users. This includes changing the Service Fee and introducing a commission on Host ticket sales.",
+        t: "Slotty may increase, reduce or restructure its fees at any time, with or without notice to users. This includes changing the Host Commission, introducing or adjusting a buyer Service Fee, or changing how payment processing fees are allocated.",
       },
       { k: "c", items: [["7.6", "**How fee changes work.**"]] },
       {
@@ -368,7 +369,7 @@ const sections: Section[] = [
           ],
           [
             "10.2",
-            "**Event cancelled.** If an event is cancelled, you get back everything you paid for that ticket, including our Service Fee. We refund you within 7 business days of the cancellation being confirmed, to the way you paid. We start the refund for you where we can.",
+           "**Event cancelled.** If an event is cancelled, you get back everything you paid for that ticket, including any Processing or Service Fee. We refund you within 7 business days of the cancellation being confirmed, to the way you paid. We start the refund for you where we can.",
           ],
           [
             "10.3",

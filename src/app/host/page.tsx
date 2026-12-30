@@ -17,7 +17,7 @@ import {
   Phone,
   Mail,
 } from "lucide-react";
-import { apiRequest, ApiError } from "@/lib/api-client";
+import { apiRequest, formatApiError } from "@/lib/api-client";
 import { normalizeSocialPayload } from "@/lib/socials";
 import { useAuth } from "@/components/shared/AuthProvider";
 import { PhoneVerificationCard } from "@/components/auth/PhoneVerificationCard";
@@ -167,7 +167,7 @@ export default function HostEventBuilderPage() {
       setCodeSent(true);
       setSuccessMsg(`Verification code sent to ${contactValue.trim()}.`);
     } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : "Failed to send verification code.");
+      setErrorMsg(formatApiError(err, "Failed to send verification code."));
     } finally {
       setVerifyingContact(false);
     }
@@ -203,7 +203,7 @@ export default function HostEventBuilderPage() {
       }
       setSuccessMsg(`${contactKind} verified on your account.`);
     } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : "Invalid verification code.");
+      setErrorMsg(formatApiError(err, "Invalid verification code."));
     } finally {
       setVerifyingContact(false);
     }
@@ -245,9 +245,10 @@ export default function HostEventBuilderPage() {
       setSuccessMsg("Host profile activated! You can now create and publish events.");
     } catch (err) {
       setErrorMsg(
-        err instanceof ApiError
-          ? err.message
-          : "Could not complete host onboarding. Ensure both email and phone are verified."
+        formatApiError(
+          err,
+          "Could not complete host onboarding. Ensure both email and phone are verified."
+        )
       );
     } finally {
       setOnboarding(false);
@@ -283,7 +284,7 @@ export default function HostEventBuilderPage() {
       }
       setBannerUrl(uploadJson.secure_url);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Banner upload failed.");
+      setErrorMsg(formatApiError(err, "Banner upload failed."));
     } finally {
       setUploadingBanner(false);
     }
@@ -356,7 +357,7 @@ export default function HostEventBuilderPage() {
             name: t.name.trim(),
             ...(t.description.trim() ? { description: t.description.trim() } : {}),
             priceMinor: Math.round(Math.max(0, Number(t.priceNaira || 0)) * 100),
-            capacity: Math.max(1, Number(t.capacity || 1)),
+            capacity: Math.max(1, Math.floor(Number(t.capacity || 1))),
             minPerOrder: Math.max(1, Number(t.minPerOrder || 1)),
             maxPerOrder: Math.max(1, Number(t.maxPerOrder || 10)),
             sortOrder: idx,
@@ -373,7 +374,7 @@ export default function HostEventBuilderPage() {
 
       router.push(`/host/events/${created.id}`);
     } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : "Failed to create event.");
+      setErrorMsg(formatApiError(err, "Failed to create event."));
     } finally {
       setSubmitting(false);
     }
@@ -874,7 +875,7 @@ export default function HostEventBuilderPage() {
             <div className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-6 space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h2 className="text-lg font-extrabold">2. Ticket Tiers &amp; Hard Capacity</h2>
+                  <h2 className="text-lg font-extrabold">2. Ticket Tiers &amp; Total Capacity</h2>
                   <p className="text-xs text-white/60">
                     Set price to 0 for free RSVP passes. Inventory is enforced atomically.
                   </p>
@@ -942,7 +943,7 @@ export default function HostEventBuilderPage() {
 
                       <div>
                         <label className="block text-[11px] font-mono text-white/70 mb-1">
-                          Hard Capacity *
+                          Total Capacity *
                         </label>
                         <input
                           type="number"

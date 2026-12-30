@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -25,6 +25,14 @@ import Image from "next/image";
 import { ReportEventButton } from "@/components/events/ReportEventButton";
 import { HostTrustCard } from "@/components/host/HostTrustCard";
 import { SlottyVerifiedBadge } from "@/components/shared/SlottyVerifiedBadge";
+import { DirectorCodeInput } from "@/components/shared/DirectorCodeInput";
+import {
+  extractOrderDirectorDiscount,
+  getDirectorCodeErrorMessage,
+  isInvalidDirectorCodeError,
+  saveOrderDirectorDiscount,
+} from "@/lib/director-codes";
+import type { ValidatedDirectorCode } from "@/types/director-codes";
 import { getEffectiveEventStatus, hasEventEnded } from "@/lib/event-expiry";
 
 function generateIdempotencyKey(): string {
@@ -53,6 +61,22 @@ export default function EventDetailAndCheckoutPage() {
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() => generateIdempotencyKey());
   const [checkingOut, setCheckingOut] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [validatedDirectorCode, setValidatedDirectorCode] =
+    useState<ValidatedDirectorCode | null>(null);
+  const [directorCodeResetKey, setDirectorCodeResetKey] = useState(0);
+  const lastDirectorCodeRef = useRef<string | null>(null);
+
+  const handleDirectorCodeValidated = useCallback(
+    (result: ValidatedDirectorCode | null) => {
+      const nextCode = result?.code ?? null;
+      setValidatedDirectorCode(result);
+      if (lastDirectorCodeRef.current !== nextCode) {
+        lastDirectorCodeRef.current = nextCode;
+        setIdempotencyKey(generateIdempotencyKey());
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     if (user) {
@@ -121,6 +145,9 @@ export default function EventDetailAndCheckoutPage() {
     return selectedItems.reduce((sum, item) => sum + item.tier.priceMinor * item.quantity, 0);
   }, [selectedItems]);
 
+  const displayedTotalMinor =
+    validatedDirectorCode?.finalTotalMinor ?? subtotalMinor;
+
   const totalTickets = useMemo(() => {
     return selectedItems.reduce((sum, item) => sum + item.quantity, 0);
   }, [selectedItems]);
@@ -175,8 +202,17 @@ export default function EventDetailAndCheckoutPage() {
             ...(buyerPhone.trim() ? { phone: buyerPhone.trim() } : {}),
           },
           ...(formattedAnswers.length > 0 ? { answers: formattedAnswers } : {}),
+          ...(validatedDirectorCode
+            ? { directorCode: validatedDirectorCode.code }
+            : {}),
         },
       });
+
+      const orderReference = response.order?.reference || "";
+      const appliedDiscount = extractOrderDirectorDiscount(response);
+      if (orderReference && appliedDiscount) {
+        saveOrderDirectorDiscount(orderReference, appliedDiscount);
+      }
 
       if (response.payment?.authorizationUrl) {
         window.location.href = response.payment.authorizationUrl;
@@ -184,8 +220,21 @@ export default function EventDetailAndCheckoutPage() {
       }
 
       // Free order confirmed immediately
-      router.push(`/orders/${encodeURIComponent(response.order.reference)}`);
+      router.push(`/orders/${encodeURIComponent(orderReference)}`);
     } catch (err) {
+      if (isInvalidDirectorCodeError(err)) {
+        lastDirectorCodeRef.current = null;
+        setValidatedDirectorCode(null);
+        setDirectorCodeResetKey((prev) => prev + 1);
+        setIdempotencyKey(generateIdempotencyKey());
+        setCheckoutError(
+          getDirectorCodeErrorMessage(
+            err,
+            "That director code is no longer valid. Try another code or continue without one."
+          )
+        );
+        return;
+      }
       setCheckoutError(
         err instanceof ApiError ? err.message : "Checkout failed. Please review your selection."
       );
@@ -480,6 +529,19 @@ export default function EventDetailAndCheckoutPage() {
               })}
             </div>
 
+            {eventIsAvailable && totalTickets > 0 && (
+              <DirectorCodeInput
+                key={`event-director-code-${directorCodeResetKey}`}
+                context="checkout"
+                initialCode={validatedDirectorCode?.code}
+                eventId={event.id}
+                subtotalMinor={subtotalMinor}
+                currency={event.currency}
+                disabled={checkingOut}
+                onValidated={handleDirectorCodeValidated}
+              />
+            )}
+
             {/* Attendee Details */}
             {eventIsAvailable && totalTickets > 0 && (
               <div className="space-y-3 pt-2 border-t border-white/10">
@@ -575,9 +637,9 @@ export default function EventDetailAndCheckoutPage() {
                 <span className="text-lg font-black text-white">
                   {!eventIsAvailable
                     ? "CLOSED"
-                    : subtotalMinor === 0
+                    : displayedTotalMinor === 0
                     ? "FREE"
-                    : formatNairaFromMinor(subtotalMinor)}
+                    : formatNairaFromMinor(displayedTotalMinor)}
                 </span>
               </div>
 
@@ -608,7 +670,7 @@ export default function EventDetailAndCheckoutPage() {
                   <>
                     <Lock className="h-4 w-4" />
                     <span>
-                      {subtotalMinor === 0 ? "Confirm Free Registration" : "Proceed to Paystack"}
+                      {displayedTotalMinor === 0 ? "Confirm Free Registration" : "Proceed to Paystack"}
                     </span>
                   </>
                 )}

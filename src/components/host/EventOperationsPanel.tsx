@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ArrowUpCircle, Mail, Download, Loader2, CheckCircle2 } from "lucide-react";
-import { apiRequest, ApiError } from "@/lib/api-client";
+import { apiRequest, formatApiError } from "@/lib/api-client";
 import { downloadProtectedFile } from "@/lib/download-file";
 
 interface TierOption {
@@ -67,7 +67,7 @@ export function EventOperationsPanel({
       setCapReason("");
       setFeedback("Capacity expansion request submitted for admin approval.");
     } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : "Capacity request failed.");
+      setErrorMsg(formatApiError(err, "Capacity request failed."));
     } finally {
       setSendingCap(false);
     }
@@ -89,7 +89,7 @@ export function EventOperationsPanel({
       setBody("");
       setFeedback(`Announcement sent to confirmed attendees of ${eventTitle}.`);
     } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : "Could not send announcement.");
+      setErrorMsg(formatApiError(err, "Could not send announcement."));
     } finally {
       setSendingMsg(false);
     }

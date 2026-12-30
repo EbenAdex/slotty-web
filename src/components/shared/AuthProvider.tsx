@@ -21,6 +21,7 @@ interface AuthContextValue {
     phone?: string;
     password?: string;
     companyName?: string;
+    directorCode?: string;
   }) => Promise<void>;
   verifyOtpAndSignIn: (params: {
     identifier: string;
@@ -171,6 +172,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       phone?: string;
       password?: string;
       companyName?: string;
+      directorCode?: string;
     }) => {
       if (typeof window !== "undefined") {
         if (params.companyName?.trim()) {
@@ -180,6 +182,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      const trimmedDirectorCode = params.directorCode?.trim();
+
       await apiRequest<null>("/api/v1/auth/register", {
         method: "POST",
         skipAuth: true,
@@ -188,6 +192,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           email: params.email.trim().toLowerCase(),
           ...(params.phone?.trim() ? { phone: params.phone.trim() } : {}),
           ...(params.password ? { password: params.password } : {}),
+          ...(trimmedDirectorCode ? { directorCode: trimmedDirectorCode } : {}),
         },
       });
     },

@@ -12,12 +12,23 @@ import {
   Ticket,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
+import {
+  extractOrderDirectorDiscount,
+  formatMinorCurrency,
+  loadOrderDirectorDiscount,
+  type DirectorOrderDiscount,
+} from "@/lib/director-codes";
 
 interface OrderStatusResponse {
   reference?: string;
   status?: string;
   email?: string;
   buyerEmail?: string;
+  currency?: string;
+  directorDiscount?: DirectorOrderDiscount | null;
+  order?: {
+    directorDiscount?: DirectorOrderDiscount | null;
+  };
 }
 
 function CheckoutCompleteContent() {
@@ -27,6 +38,9 @@ function CheckoutCompleteContent() {
 
   const [state, setState] = useState<"VERIFYING" | "CONFIRMED" | "FAILED">("VERIFYING");
   const [buyerEmail, setBuyerEmail] = useState<string | null>(null);
+  const [appliedDiscount, setAppliedDiscount] =
+    useState<DirectorOrderDiscount | null>(null);
+  const [currency, setCurrency] = useState("NGN");
   const [countdown, setCountdown] = useState(5);
 
   useEffect(() => {
@@ -53,8 +67,20 @@ function CheckoutCompleteContent() {
           const status = (res?.status || "").toUpperCase();
           const email = res?.buyerEmail || res?.email || null;
           if (email) setBuyerEmail(email);
+          if (typeof res?.currency === "string" && res.currency) {
+            setCurrency(res.currency);
+          }
+
+          const discount = extractOrderDirectorDiscount(res);
+          if (discount) {
+            setAppliedDiscount(discount);
+          }
 
           if (["PAID", "CONFIRMED", "COMPLETED", "SUCCESS"].includes(status)) {
+            if (!discount) {
+              const saved = loadOrderDirectorDiscount(reference);
+              if (saved) setAppliedDiscount(saved);
+            }
             setState("CONFIRMED");
             return;
           }
@@ -72,6 +98,8 @@ function CheckoutCompleteContent() {
 
       // Paystack redirected back with a valid reference; show confirmation while webhook finishes
       if (active) {
+        const saved = loadOrderDirectorDiscount(reference);
+        if (saved) setAppliedDiscount((prev) => prev ?? saved);
         setState("CONFIRMED");
       }
     }
@@ -83,8 +111,7 @@ function CheckoutCompleteContent() {
     };
   }, [reference]);
 
-  // Auto-redirect to homepage after payment confirmation
-// Keep countdown state updater pure
+  // Keep countdown state updater pure
   useEffect(() => {
     if (state !== "CONFIRMED") return;
 
@@ -101,6 +128,7 @@ function CheckoutCompleteContent() {
       router.replace("/");
     }
   }, [state, countdown, router]);
+
   return (
     <div className="min-h-[80vh] bg-[#070707] text-white flex items-center justify-center px-4 py-12">
       <div className="w-full max-w-lg rounded-2xl border border-white/15 bg-[#0f0f0f] p-6 sm:p-8 text-center space-y-6">
@@ -140,6 +168,29 @@ function CheckoutCompleteContent() {
                 confirmed.
               </p>
             </div>
+
+            {appliedDiscount && (
+              <div className="rounded-xl border border-[#9ee04a]/30 bg-[#9ee04a]/10 p-3 text-left text-xs text-[#d6f5ab]">
+                <div className="flex items-center justify-between font-semibold text-[#9ee04a]">
+                  <span>Director code ({appliedDiscount.code})</span>
+                  <span className="font-mono">
+                    -{formatMinorCurrency(appliedDiscount.savingsMinor, currency)}
+                  </span>
+                </div>
+                <div className="mt-1 flex items-center justify-between font-mono text-[11px] text-white/75">
+                  <span>Slotty fee</span>
+                  <span>
+                    <span className="line-through opacity-60">
+                      {formatMinorCurrency(appliedDiscount.originalFeeMinor, currency)}
+                    </span>{" "}
+                    →{" "}
+                    <span className="text-[#9ee04a]">
+                      {formatMinorCurrency(appliedDiscount.discountedFeeMinor, currency)}
+                    </span>
+                  </span>
+                </div>
+              </div>
+            )}
 
             <div className="rounded-xl border border-dashed border-[#9ee04a]/50 bg-[#151515] p-4 text-left flex items-start gap-3">
               <Mail className="h-5 w-5 text-[#9ee04a] shrink-0 mt-0.5" />

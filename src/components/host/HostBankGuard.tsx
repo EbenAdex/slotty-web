@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { Landmark, CheckCircle2, Loader2, ShieldCheck, Clock } from "lucide-react";
-import { apiRequest, ApiError } from "@/lib/api-client";
+import { apiRequest, formatApiError } from "@/lib/api-client";
 
 interface BankItem {
   code: string;
@@ -126,7 +126,7 @@ export function HostBankGuard({ onBankReady }: HostBankGuardProps) {
         onBankReady?.(true);
       }
     } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : "Failed to verify bank account.");
+      setErrorMsg(formatApiError(err, "Failed to verify bank account."));
     } finally {
       setSaving(false);
     }

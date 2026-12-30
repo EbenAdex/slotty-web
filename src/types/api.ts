@@ -47,6 +47,7 @@ export interface BankDetailsResponseDto {
 
 export interface HostProfileResponseDto {
   id: string;
+  hostId?: string;
   userId: string;
   displayName: string;
   organisationName?: string;

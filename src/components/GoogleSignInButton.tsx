@@ -4,6 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { signInWithGoogleIdToken } from "@/lib/slotty-auth-security";
+import {
+  getDirectorCodeErrorMessage,
+  isInvalidDirectorCodeError,
+} from "@/lib/director-codes";
 import { ApiError } from "@/lib/api-client";
 
 declare global {
@@ -33,17 +37,36 @@ declare global {
 
 export function GoogleSignInButton({
   redirectTo = "/events",
+  directorCode,
   onSuccess,
+  onDirectorCodeInvalid,
 }: {
   redirectTo?: string;
+  directorCode?: string;
   onSuccess?: () => void;
+  onDirectorCodeInvalid?: (err: unknown) => void;
 }) {
   const router = useRouter();
   const buttonContainerRef = useRef<HTMLDivElement | null>(null);
+  const latestPropsRef = useRef({
+    redirectTo,
+    directorCode,
+    onSuccess,
+    onDirectorCodeInvalid,
+  });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "";
+
+  useEffect(() => {
+    latestPropsRef.current = {
+      redirectTo,
+      directorCode,
+      onSuccess,
+      onDirectorCodeInvalid,
+    };
+  }, [redirectTo, directorCode, onSuccess, onDirectorCodeInvalid]);
 
   useEffect(() => {
     if (!clientId || typeof window === "undefined") return;
@@ -65,14 +88,30 @@ export function GoogleSignInButton({
           setError(null);
           setSubmitting(true);
           try {
-            await signInWithGoogleIdToken(response.credential);
-            if (onSuccess) {
-              onSuccess();
+            await signInWithGoogleIdToken(
+              response.credential,
+              latestPropsRef.current.directorCode
+            );
+            if (latestPropsRef.current.onSuccess) {
+              latestPropsRef.current.onSuccess();
             } else {
-              router.push(redirectTo);
+              router.push(latestPropsRef.current.redirectTo);
               router.refresh();
             }
           } catch (err) {
+            if (isInvalidDirectorCodeError(err)) {
+              if (latestPropsRef.current.onDirectorCodeInvalid) {
+                latestPropsRef.current.onDirectorCodeInvalid(err);
+              } else {
+                setError(
+                  getDirectorCodeErrorMessage(
+                    err,
+                    "That director code is no longer valid. Try another code or continue without one."
+                  )
+                );
+              }
+              return;
+            }
             setError(
               err instanceof ApiError ? err.message : "Google sign-in failed."
             );
@@ -120,7 +159,7 @@ export function GoogleSignInButton({
     return () => {
       cancelled = true;
     };
-  }, [clientId, redirectTo, router, onSuccess]);
+  }, [clientId, router]);
 
   if (!clientId) return null;
 

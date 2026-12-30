@@ -27,11 +27,19 @@ export interface ActiveSessionDto {
   updatedAt?: string;
 }
 
-export async function signInWithGoogleIdToken(idToken: string) {
+export async function signInWithGoogleIdToken(
+  idToken: string,
+  directorCode?: string
+) {
+  const trimmedCode = directorCode?.trim();
   const res = await apiRequest<AuthTokenResponseDto>("/api/v1/auth/google", {
     method: "POST",
     skipAuth: true,
-    body: { idToken, credential: idToken },
+    body: {
+      idToken,
+      credential: idToken,
+      ...(trimmedCode ? { directorCode: trimmedCode } : {}),
+    },
   });
 
   if (res?.accessToken && res?.refreshToken) {

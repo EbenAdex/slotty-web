@@ -1,3 +1,5 @@
+import { apiRequest, apiRequestWithMeta, formatApiError } from "@/lib/api-client";
+
 export type FieldType = "TEXT" | "SELECT" | "CHECKBOX" | "RADIO";
 
 export interface CustomQuestion {
@@ -44,18 +46,16 @@ function fontSelectionRequired(val: boolean): boolean {
   return val;
 }
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "";
+const HAS_EXPLICIT_API_URL = Boolean((process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, ""));
 
 export async function fetchEventCustomQuestionsApi(eventId: string): Promise<CustomQuestion[]> {
-  if (!API_BASE_URL) return MOCK_QUESTIONS;
+  if (!HAS_EXPLICIT_API_URL) return MOCK_QUESTIONS;
 
   try {
-    const res = await fetch(`${API_BASE_URL}/events/${eventId}/questions`, {
-      headers: { "Content-Type": "application/json" },
-    });
-    if (!res.ok) return MOCK_QUESTIONS;
-    const data = await res.json();
-    return data.data || MOCK_QUESTIONS;
+    const data = await apiRequest<CustomQuestion[] | null>(
+      `/events/${encodeURIComponent(eventId)}/questions`
+    );
+    return data || MOCK_QUESTIONS;
   } catch {
     return MOCK_QUESTIONS;
   }
@@ -65,7 +65,7 @@ export async function saveEventCustomQuestionsApi(
   eventId: string,
   questions: CustomQuestion[]
 ): Promise<{ success: boolean; message: string }> {
-  if (!API_BASE_URL) {
+  if (!HAS_EXPLICIT_API_URL) {
     return {
       success: true,
       message: `${questions.length} custom registration question(s) saved for event.`,
@@ -73,13 +73,23 @@ export async function saveEventCustomQuestionsApi(
   }
 
   try {
-    const res = await fetch(`${API_BASE_URL}/events/${eventId}/questions`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ questions }),
-    });
-    return await res.json();
-  } catch {
-    return { success: false, message: "Failed to save custom questions." };
+    const res = await apiRequestWithMeta<{ success?: boolean; message?: string } | null>(
+      `/events/${encodeURIComponent(eventId)}/questions`,
+      {
+        method: "PUT",
+        body: { questions },
+      }
+    );
+    const ok = res.data?.success !== false;
+    const message =
+      res.message && res.message !== "OK"
+        ? res.message
+        : res.data?.message || `${questions.length} custom registration question(s) saved for event.`;
+    return { success: ok, message };
+  } catch (err) {
+    return {
+      success: false,
+      message: formatApiError(err, "Could not save custom questions."),
+    };
   }
 }

@@ -23,7 +23,7 @@ import {
   Loader2,
   ArrowUpCircle,
 } from "lucide-react";
-import { ApiError } from "@/lib/api-client";
+import { formatApiError } from "@/lib/api-client";
 import { downloadProtectedFile } from "@/lib/download-file";
 import { formatNairaFromMinor } from "@/types/api";
 import { getEffectiveEventStatus, getEffectiveTicketStatus } from "@/lib/event-expiry";
@@ -155,9 +155,7 @@ export default function HostEventManagePage() {
       setIsOnline(Boolean(ev.isOnline));
       setOnlineUrl(ev.onlineUrl || "");
     } catch (err) {
-      setBannerErr(
-        err instanceof ApiError ? err.message : "Could not load event workspace."
-      );
+      setBannerErr(formatApiError(err, "Could not load event workspace."));
     } finally {
       setLoading(false);
     }
@@ -190,7 +188,7 @@ export default function HostEventManagePage() {
       setBannerMsg(successText);
       await loadAll();
     } catch (err) {
-      setBannerErr(err instanceof ApiError ? err.message : "Action failed.");
+      setBannerErr(formatApiError(err, "Action failed."));
     } finally {
       setBusyAction(null);
     }
@@ -246,13 +244,22 @@ export default function HostEventManagePage() {
   };
 
   const handleSaveTier = async (tierId: string) => {
+    const tier = tiers.find((item) => item.id === tierId);
+    const nextCapacity = Math.max(1, Math.floor(Number(editTierCapacity || 1)));
+    if (isPublished && tier && nextCapacity > (tier.capacity ?? 0)) {
+      setBannerErr(
+        "Published tier capacity is locked. Use Request Capacity to ask for more seats."
+      );
+      return;
+    }
+
     await runAction(
       `edit-tier-${tierId}`,
       async () => {
         await updateHostTicketType(eventId, tierId, {
           name: editTierName.trim(),
           priceMinor: Math.max(0, Math.round(Number(editTierPriceNaira || 0) * 100)),
-          capacity: Math.max(1, Number(editTierCapacity || 1)),
+          capacity: nextCapacity,
         });
         setEditingTierId(null);
       },
@@ -300,7 +307,7 @@ export default function HostEventManagePage() {
         `slotty-attendees-${eventId.slice(-6)}.csv`
       );
     } catch (err) {
-      setBannerErr(err instanceof Error ? err.message : "CSV export failed.");
+      setBannerErr(formatApiError(err, "CSV export failed."));
     } finally {
       setBusyAction(null);
     }
@@ -323,6 +330,7 @@ export default function HostEventManagePage() {
     );
   };
 
+  
   const handleAddStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!staffEmail.trim()) return;
@@ -330,7 +338,7 @@ export default function HostEventManagePage() {
       "add-staff",
       async () => {
         await addHostGateStaff({
-          email: staffEmail.trim(),
+          identifier: staffEmail.trim(),
           allEvents: staffAllEvents,
           eventIds: staffAllEvents ? undefined : [eventId],
         });
@@ -387,6 +395,10 @@ export default function HostEventManagePage() {
 
   const tiers = event.ticketTypes || event.tiers || [];
   const statusUpper = getEffectiveEventStatus(event);
+  const isPublished =
+    statusUpper === "PUBLISHED" ||
+    statusUpper === "LIVE" ||
+    statusUpper === "PENDING_REVIEW";
   const soldTotal =
     dashboard?.ticketsSold ?? dashboard?.totalSold ?? 0;
   const capacityTotal =
@@ -767,12 +779,18 @@ export default function HostEventManagePage() {
                             />
                             <input
                               type="number"
-                              min={1}
+                              min={Math.max(1, tier.soldCount ?? 0)}
+                              max={isPublished ? tier.capacity : undefined}
                               value={editTierCapacity}
                               onChange={(e) => setEditTierCapacity(e.target.value)}
                               placeholder="Capacity"
                               className="rounded-lg border border-white/15 bg-[#0f0f0f] px-3 py-2 text-xs text-white"
                             />
+                            {isPublished && (
+                              <p className="text-[11px] text-amber-300/80 sm:col-span-3">
+                                Locked after publish — use Request Capacity to increase.
+                              </p>
+                            )}
                           </div>
                         ) : (
                           <div className="space-y-0.5">
@@ -820,17 +838,19 @@ export default function HostEventManagePage() {
                               >
                                 Edit Tier
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setCapModalTier(tier);
-                                  setCapTarget(String((tier.capacity || 50) + 50));
-                                }}
-                                className="inline-flex items-center gap-1 rounded-lg border border-[#9ee04a]/40 bg-[#9ee04a]/10 px-3 py-1.5 text-xs font-mono font-bold uppercase text-[#9ee04a]"
-                              >
-                                <ArrowUpCircle className="h-3.5 w-3.5" />
-                                <span>Request Capacity</span>
-                              </button>
+                              {isPublished && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCapModalTier(tier);
+                                    setCapTarget(String((tier.capacity || 50) + 50));
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#9ee04a]/40 bg-[#9ee04a]/10 px-3 py-1.5 text-xs font-mono font-bold uppercase text-[#9ee04a]"
+                                >
+                                  <ArrowUpCircle className="h-3.5 w-3.5" />
+                                  <span>Request Capacity</span>
+                                </button>
+                              )}
                             </>
                           )}
                         </div>

@@ -305,6 +305,7 @@ export function AdminConsoleProvider({ children }: { children: React.ReactNode }
     return {
       overview: 0,
       hosts: pendingHosts,
+      "director-codes": 0,
       events: pendingEvents,
       capacity: pendingCap,
       users: 0,
@@ -332,6 +333,7 @@ export function AdminConsoleProvider({ children }: { children: React.ReactNode }
     hosts
       .filter((h) => h.verificationStatus === "PENDING")
       .forEach((h) => {
+        const routeHostId = h.hostId || h.userId || h.id;
         items.push({
           id: `host-${h.id}`,
           category: "HOST",
@@ -339,9 +341,9 @@ export function AdminConsoleProvider({ children }: { children: React.ReactNode }
           subtitle: `Legal Name: ${h.legalName || "Pending"} • Org: ${h.organisationName || "Individual"}`,
           urgency: "Vibe Check Queue",
           href: "/admin/hosts",
-          approvePath: `/api/v1/admin/hosts/${h.id}/verification`,
+          approvePath: `/api/v1/admin/hosts/${routeHostId}/verification`,
           approveBody: { decision: "APPROVE" },
-          rejectPath: `/api/v1/admin/hosts/${h.id}/verification`,
+          rejectPath: `/api/v1/admin/hosts/${routeHostId}/verification`,
           rejectBody: { decision: "REJECT" },
           raw: h,
         });

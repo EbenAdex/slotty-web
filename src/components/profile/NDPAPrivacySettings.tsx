@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ShieldCheck, Download, Trash2, CheckCircle2, Lock } from "lucide-react";
+import { apiRequest, formatApiError } from "@/lib/api-client";
 
 interface NDPAPrivacySettingsProps {
   initialConsent: {
@@ -16,17 +17,23 @@ export function NDPAPrivacySettings({ initialConsent }: NDPAPrivacySettingsProps
   const [analyticsConsent, setAnalyticsConsent] = useState(initialConsent.analyticsConsent);
   const [isSaved, setIsSaved] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleSaveConsent = async () => {
     setIsSaved(false);
-    await fetch("/api/v1/user/profile", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ marketingConsent, analyticsConsent }),
-    });
-    setIsSaved(true);
-    setTimeout(() => setIsSaved(false), 3000);
+    setErrorMsg(null);
+    try {
+      await apiRequest("/api/v1/user/profile", {
+        method: "PUT",
+        body: { marketingConsent, analyticsConsent },
+      });
+      setIsSaved(true);
+      setTimeout(() => setIsSaved(false), 3000);
+    } catch (err) {
+      setErrorMsg(formatApiError(err, "Could not save your privacy preferences."));
+    }
   };
+
 
   const handleDataExport = () => {
     setIsExporting(true);
@@ -103,7 +110,7 @@ export function NDPAPrivacySettings({ initialConsent }: NDPAPrivacySettingsProps
             className="h-4 w-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
           />
         </div>
-
+{errorMsg && <p className="text-xs text-red-400">{errorMsg}</p>}
         <button
           onClick={handleSaveConsent}
           className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 px-5 rounded-xl text-xs transition-colors"

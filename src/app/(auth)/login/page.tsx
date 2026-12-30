@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, Suspense } from "react";
+import { useState, useEffect, useCallback, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -27,6 +27,12 @@ import {
   getRememberedIdentifier,
   saveRememberedIdentifier,
 } from "@/lib/remember-login";
+import { DirectorCodeInput } from "@/components/shared/DirectorCodeInput";
+import {
+  getDirectorCodeErrorMessage,
+  isInvalidDirectorCodeError,
+} from "@/lib/director-codes";
+import type { ValidatedDirectorCode } from "@/types/director-codes";
 
 function AuthPageContent() {
   const router = useRouter();
@@ -59,6 +65,10 @@ function AuthPageContent() {
   const [loginOtp, setLoginOtp] = useState("");
   const [rememberIdentifier, setRememberIdentifier] = useState(true);
   const [hasRememberedId, setHasRememberedId] = useState(false);
+  const [directorCodeResult, setDirectorCodeResult] =
+    useState<ValidatedDirectorCode | null>(null);
+  const [directorCodeResetKey, setDirectorCodeResetKey] = useState(0);
+  const [clearInitialDirectorCode, setClearInitialDirectorCode] = useState(false);
 
   // Secret Admin fields
   const [adminIdentifier, setAdminIdentifier] = useState("");
@@ -74,6 +84,24 @@ function AuthPageContent() {
       ? "You were redirected to Sign In after 30 minutes of inactivity."
       : null
   );
+
+  const handleDirectorCodeInvalid = useCallback((err: unknown) => {
+    setDirectorCodeResult(null);
+    setClearInitialDirectorCode(true);
+    setDirectorCodeResetKey((prev) => prev + 1);
+    setErrorMsg(
+      getDirectorCodeErrorMessage(
+        err,
+        "That director code is no longer valid. Try another code or continue without one."
+      )
+    );
+  }, []);
+
+  const handleGoogleSuccess = useCallback(async () => {
+    await refreshUser();
+    router.push("/");
+    router.refresh();
+  }, [refreshUser, router]);
 
   useEffect(() => {
     const requested = searchParams.get("mode");
@@ -138,12 +166,17 @@ function AuthPageContent() {
         companyName: companyName.trim() || undefined,
         email: email.trim(),
         password,
+        ...(directorCodeResult ? { directorCode: directorCodeResult.code } : {}),
       });
       setOtpSent(true);
       setOtpInput("");
       setResendCooldown(30);
       setInfoMsg(`Verification code sent to ${email.trim()}. Enter the 6-digit code below.`);
     } catch (err) {
+      if (isInvalidDirectorCodeError(err)) {
+        handleDirectorCodeInvalid(err);
+        return;
+      }
       setErrorMsg(
         err instanceof ApiError ? err.message : "Could not send verification code. Please try again."
       );
@@ -366,7 +399,16 @@ function AuthPageContent() {
           </div>
         )}
 
-        {mode !== "ADMIN" && <GoogleSignInButton redirectTo="/" />}
+        {mode !== "ADMIN" && (
+          <GoogleSignInButton
+            redirectTo="/"
+            directorCode={
+              mode === "SIGNUP" ? directorCodeResult?.code : undefined
+            }
+            onSuccess={handleGoogleSuccess}
+            onDirectorCodeInvalid={handleDirectorCodeInvalid}
+          />
+        )}
 
         {/* SECRET SUPER-ADMIN PORTAL */}
         {mode === "ADMIN" && (
@@ -556,6 +598,16 @@ function AuthPageContent() {
                 />
               </div>
             </div>
+
+            <DirectorCodeInput
+              key={`signup-director-code-${directorCodeResetKey}`}
+              context="signup"
+              initialCode={
+                clearInitialDirectorCode ? "" : (searchParams.get("code") ?? "")
+              }
+              onValidated={setDirectorCodeResult}
+              disabled={submitting}
+            />
 
             <button
               type="submit"

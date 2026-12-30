@@ -465,7 +465,8 @@ export async function getHostGateStaff(): Promise<HostGateStaffDto[]> {
 }
 
 export function addHostGateStaff(payload: {
-  email: string;
+  identifier: string;
+  label?: string;
   eventIds?: string[];
   allEvents?: boolean;
 }) {

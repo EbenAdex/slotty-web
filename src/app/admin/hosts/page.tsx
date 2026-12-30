@@ -1,743 +1,1028 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
-  BadgeCheck,
-  XCircle,
-  Sliders,
-  Ban,
+  Sparkles,
+  Plus,
+  Trash2,
   Loader2,
-  AlertCircle,
   CheckCircle2,
-  Landmark,
-  RotateCcw,
-  Zap,
-  Search,
-  RefreshCw,
+  ShieldCheck,
+  Building2,
+  Upload,
+  Rocket,
+  Phone,
+  Mail,
 } from "lucide-react";
-import { ApiError } from "@/lib/api-client";
+import { apiRequest, ApiError } from "@/lib/api-client";
+import { normalizeSocialPayload } from "@/lib/socials";
 import {
-  getAdminHosts,
-  suspendAdminHost,
-  unsuspendAdminHost,
-  updateAdminHostLimits,
-  verifyAdminHost,
-} from "@/lib/slotty-admin-api";
+  getDirectorCodeErrorMessage,
+  isInvalidDirectorCodeError,
+} from "@/lib/director-codes";
+import { useAuth } from "@/components/shared/AuthProvider";
+import { PhoneVerificationCard } from "@/components/auth/PhoneVerificationCard";
+import { HostBankGuard } from "@/components/host/HostBankGuard";
+import { DirectorCodeInput } from "@/components/shared/DirectorCodeInput";
+import type { ValidatedDirectorCode } from "@/types/director-codes";
+import {
+  CategoryDto,
+  CityDto,
+  HostEventDto,
+  HostProfileResponseDto,
+} from "@/types/api";
 
-interface AdminHostItem {
-  id: string;
-  userId?: string;
-  organisationName?: string;
-  organizationName?: string;
-  displayName?: string;
-  legalName?: string;
-  email?: string;
-  verificationStatus?: string;
-  verificationNote?: string | null;
-  isVerified?: boolean;
-  status?: string;
-  bankDetails?: {
-    bankName: string;
-    accountNumberLast4: string;
-    accountName: string;
-    recipientCode: string | null;
-    subaccountCode: string | null;
-    verifiedAt: string;
-  } | null;
-  recipientCode?: string | null;
-  accountName?: string | null;
-  maxCapacityPerTicketType?: number | null;
-  maxEventCapacity?: number | null;
-  earlyPayoutEnabled?: boolean;
-  earlyPayoutEligible?: boolean;
-  instantSettlement?: boolean;
+interface TicketTierForm {
+  name: string;
+  description: string;
+  priceNaira: string;
+  capacity: string;
+  minPerOrder: string;
+  maxPerOrder: string;
 }
 
-function toHostList(res: unknown): AdminHostItem[] {
-  if (Array.isArray(res)) return res as AdminHostItem[];
-  if (res && typeof res === "object") {
-    const obj = res as Record<string, unknown>;
-    if (Array.isArray(obj.items)) return obj.items as AdminHostItem[];
-    if (Array.isArray(obj.hosts)) return obj.hosts as AdminHostItem[];
-  }
-  return [];
-}
+export default function HostEventBuilderPage() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const { user, isLoading: authLoading, refreshUser } = useAuth();
 
-function getErrMessage(err: unknown, fallback: string): string {
-  if (err instanceof ApiError) return err.message;
-  if (err && typeof err === "object" && "message" in err && typeof err.message === "string") {
-    return err.message;
-  }
-  return fallback;
-}
+  const [cities, setCities] = useState<CityDto[]>([]);
+  const [categories, setCategories] = useState<CategoryDto[]>([]);
 
-export default function AdminHostsPage() {
-  const [hosts, setHosts] = useState<AdminHostItem[]>([]);
-  const [statusFilter, setStatusFilter] = useState<string>("");
-  const [searchQuery, setSearchQuery] = useState<string>("");
+  // Contact verification state (required before onboarding if phone/email unverified)
+  const [contactKind, setContactKind] = useState<"PHONE" | "EMAIL">("PHONE");
+  const [contactValue, setContactValue] = useState("");
+  const [contactCode, setContactCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
+  const [verifyingContact, setVerifyingContact] = useState(false);
 
-  const [loading, setLoading] = useState(true);
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [bannerMsg, setBannerMsg] = useState<string | null>(null);
-  const [bannerErr, setBannerErr] = useState<string | null>(null);
+  // Host onboarding state
+  const [displayName, setDisplayName] = useState("");
+  const [organisationName, setOrganisationName] = useState("");
+  const [bio, setBio] = useState("");
+  const [instagram, setInstagram] = useState("");
+  const [twitter, setTwitter] = useState("");
+  const [tiktok, setTiktok] = useState("");
+  const [website, setWebsite] = useState("");
+  const [directorCodeResult, setDirectorCodeResult] =
+    useState<ValidatedDirectorCode | null>(null);
+  const [directorCodeResetKey, setDirectorCodeResetKey] = useState(0);
+  const [onboarding, setOnboarding] = useState(false);
 
-  // Per-host limits & settlement modal
-  const [limitsHost, setLimitsHost] = useState<AdminHostItem | null>(null);
-  const [useDefaultCap, setUseDefaultCap] = useState(true);
-  const [capInput, setCapInput] = useState("500");
-  const [earlyPayout, setEarlyPayout] = useState(false);
-  const [instantSettlement, setInstantSettlement] = useState(false);
-  const [limitsNote, setLimitsNote] = useState("");
+  // Event builder state
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [category, setCategory] = useState("");
+  const [isVirtual, setIsVirtual] = useState(false);
+  const [venueName, setVenueName] = useState("");
+  const [venueAddress, setVenueAddress] = useState("");
+  const [city, setCity] = useState("Lagos");
+  const [mapUrl, setMapUrl] = useState("");
+  const [onlineUrl, setOnlineUrl] = useState("");
+  const [startAt, setStartAt] = useState("");
+  const [endAt, setEndAt] = useState("");
+  const [bannerUrl, setBannerUrl] = useState("");
+  const [uploadingBanner, setUploadingBanner] = useState(false);
+  const [refundType, setRefundType] = useState<"NO_REFUNDS" | "UNTIL_DATE" | "FULL_REFUND">("NO_REFUNDS");
+  const [refundDeadline, setRefundDeadline] = useState("");
+  const [feeBearer, setFeeBearer] = useState<"BUYER" | "HOST">("BUYER");
+  const [publishImmediately, setPublishImmediately] = useState(true);
 
-  // Verification note modal
-  const [verifyTarget, setVerifyTarget] = useState<{
-    host: AdminHostItem;
-    decision: "APPROVE" | "REJECT";
-  } | null>(null);
-  const [verifyNote, setVerifyNote] = useState("");
+  const [tiers, setTiers] = useState<TicketTierForm[]>([
+    {
+      name: "Regular Access",
+      description: "Standard event admission",
+      priceNaira: "5000",
+      capacity: "100",
+      minPerOrder: "1",
+      maxPerOrder: "10",
+    },
+  ]);
 
-  // Suspend host modal
-  const [suspendHost, setSuspendHost] = useState<AdminHostItem | null>(null);
-  const [suspendReason, setSuspendReason] = useState("");
-  const [refundBuyers, setRefundBuyers] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Unsuspend host modal
-  const [unsuspendHost, setUnsuspendHost] = useState<AdminHostItem | null>(null);
-  const [unsuspendNote, setUnsuspendNote] = useState("");
-
-  const loadHosts = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await getAdminHosts({
-        verificationStatus: statusFilter || undefined,
-        q: searchQuery.trim() || undefined,
-        limit: 50,
-      });
-      setHosts(toHostList(res));
-    } catch (err) {
-      setBannerErr(getErrMessage(err, "Failed to load hosts."));
-    } finally {
-      setLoading(false);
-    }
-  }, [statusFilter, searchQuery]);
+  const handleDirectorCodeInvalid = useCallback((err: unknown) => {
+    setDirectorCodeResult(null);
+    setDirectorCodeResetKey((prev) => prev + 1);
+    setErrorMsg(
+      getDirectorCodeErrorMessage(
+        err,
+        "That director code is no longer valid. Try another code or continue without one."
+      )
+    );
+  }, []);
 
   useEffect(() => {
-    void loadHosts();
-  }, [loadHosts]);
+    if (user) {
+      if (!displayName && user.fullName) setDisplayName(user.fullName);
+      if (!organisationName && user.companyName) setOrganisationName(user.companyName);
+      const userSocials = (
+        user as {
+          socials?: {
+            instagram?: string | null;
+            twitter?: string | null;
+            tiktok?: string | null;
+            website?: string | null;
+          } | null;
+        }
+      ).socials;
+      if (userSocials) {
+        if (!instagram && userSocials.instagram) setInstagram(userSocials.instagram);
+        if (!twitter && userSocials.twitter) setTwitter(userSocials.twitter);
+        if (!tiktok && userSocials.tiktok) setTiktok(userSocials.tiktok);
+        if (!website && userSocials.website) setWebsite(userSocials.website);
+      }
+      if (!user.emailVerified) {
+        setContactKind("EMAIL");
+        setContactValue(user.email || "");
+      } else if (!user.phoneVerified) {
+        setContactKind("PHONE");
+        setContactValue(user.phone || "");
+      }
+    }
+  }, [user, displayName, organisationName, instagram, twitter, tiktok, website]);
 
-  const handleConfirmVerification = async (e: React.FormEvent) => {
+  useEffect(() => {
+    Promise.all([
+      apiRequest<CityDto[]>("/api/v1/cities", { skipAuth: true }).catch(() => []),
+      apiRequest<CategoryDto[]>("/api/v1/categories", { skipAuth: true }).catch(() => []),
+    ]).then(([cityList, catList]) => {
+      const safeCities = Array.isArray(cityList) ? cityList : [];
+      const safeCats = Array.isArray(catList) ? catList : [];
+      setCities(safeCities);
+      setCategories(safeCats);
+      if (safeCities.length > 0) setCity(safeCities[0].name);
+      if (safeCats.length > 0) setCategory(safeCats[0].slug);
+    });
+  }, []);
+
+  const isHost = Boolean(user?.roles?.includes("HOST") || user?.hostProfile);
+  const needsVerification = Boolean(user && (!user.emailVerified || !user.phoneVerified));
+  const verificationComplete = Boolean(user?.emailVerified && user?.phoneVerified);
+
+  const selectContactKind = (kind: "PHONE" | "EMAIL") => {
+    if (kind === "EMAIL" && user?.emailVerified) return;
+    if (kind === "PHONE" && user?.phoneVerified) return;
+    setContactKind(kind);
+    setContactValue(kind === "EMAIL" ? user?.email || "" : user?.phone || "");
+    setCodeSent(false);
+    setContactCode("");
+  };
+
+  const handleRequestContactOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!verifyTarget) return;
-    const { host, decision } = verifyTarget;
-
-    setBannerErr(null);
-    setBannerMsg(null);
-    setBusyKey(`verify-${host.id}`);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setVerifyingContact(true);
     try {
-      await verifyAdminHost(host.id, {
-        decision,
-        note: verifyNote.trim() || undefined,
+      await apiRequest<null>("/api/v1/auth/contact/request", {
+        method: "POST",
+        body: { kind: contactKind, value: contactValue.trim() },
       });
-      setBannerMsg(
-        decision === "APPROVE"
-          ? "Host verified badge granted."
-          : "Host verification rejected."
+      setCodeSent(true);
+      setSuccessMsg(`Verification code sent to ${contactValue.trim()}.`);
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : "Failed to send verification code.");
+    } finally {
+      setVerifyingContact(false);
+    }
+  };
+
+  const handleConfirmContactOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setVerifyingContact(true);
+    try {
+      await apiRequest("/api/v1/auth/contact/confirm", {
+        method: "POST",
+        body: {
+          kind: contactKind,
+          value: contactValue.trim(),
+          code: contactCode.trim(),
+        },
+      });
+      setCodeSent(false);
+      setContactCode("");
+      await refreshUser();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["auth"] }),
+        queryClient.invalidateQueries({ queryKey: ["hosts"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+      ]);
+      if (contactKind === "EMAIL" && user && !user.phoneVerified) {
+        setContactKind("PHONE");
+        setContactValue(user.phone || "");
+      } else if (contactKind === "PHONE" && user && !user.emailVerified) {
+        setContactKind("EMAIL");
+        setContactValue(user.email || "");
+      }
+      setSuccessMsg(`${contactKind} verified on your account.`);
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : "Invalid verification code.");
+    } finally {
+      setVerifyingContact(false);
+    }
+  };
+
+  const handleOnboardHost = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    if (!verificationComplete) {
+      setErrorMsg("Verify both your email and Nigerian phone number before activating your host account.");
+      return;
+    }
+    setOnboarding(true);
+    try {
+      const socialsPayload = normalizeSocialPayload({
+        instagram,
+        twitter,
+        tiktok,
+        website,
+      });
+
+      await apiRequest<HostProfileResponseDto>("/api/v1/hosts/onboard", {
+        method: "POST",
+        body: {
+          displayName: displayName.trim(),
+          ...(organisationName.trim() ? { organisationName: organisationName.trim() } : {}),
+          ...(bio.trim() ? { bio: bio.trim() } : {}),
+          ...(Object.keys(socialsPayload).length > 0 ? { socials: socialsPayload } : {}),
+          ...(directorCodeResult ? { directorCode: directorCodeResult.code } : {}),
+        },
+      });
+      await refreshUser();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["auth"] }),
+        queryClient.invalidateQueries({ queryKey: ["hosts"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["events"] }),
+      ]);
+      setSuccessMsg("Host profile activated! You can now create and publish events.");
+    } catch (err) {
+      if (isInvalidDirectorCodeError(err)) {
+        handleDirectorCodeInvalid(err);
+        return;
+      }
+      setErrorMsg(
+        err instanceof ApiError
+          ? err.message
+          : "Could not complete host onboarding. Ensure both email and phone are verified."
       );
-      setVerifyTarget(null);
-      setVerifyNote("");
-      await loadHosts();
-    } catch (err) {
-      setBannerErr(getErrMessage(err, "Verification update failed."));
     } finally {
-      setBusyKey(null);
+      setOnboarding(false);
     }
   };
 
-  const handleSaveLimits = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!limitsHost) return;
-    setBannerErr(null);
-    setBannerMsg(null);
-    setBusyKey(`limits-${limitsHost.id}`);
+  const handleBannerUpload = async (file: File) => {
+    setUploadingBanner(true);
+    setErrorMsg(null);
     try {
-      await updateAdminHostLimits(limitsHost.id, {
-        maxCapacityOverride: useDefaultCap ? null : Number(capInput),
-        earlyPayoutEnabled: earlyPayout,
-        instantSettlement,
-        note: limitsNote.trim() || undefined,
+      const sig = await apiRequest<{
+        uploadUrl: string;
+        apiKey: string;
+        timestamp: number;
+        signature: string;
+        folder: string;
+      }>("/api/v1/uploads/signature", {
+        method: "POST",
+        body: { folder: "events" },
       });
-      setBannerMsg("Host capacity, early payout & settlement mode updated.");
-      setLimitsHost(null);
-      setLimitsNote("");
-      await loadHosts();
+
+      const form = new FormData();
+      form.append("file", file);
+      form.append("api_key", sig.apiKey);
+      form.append("timestamp", String(sig.timestamp));
+      form.append("signature", sig.signature);
+      form.append("folder", sig.folder);
+
+      const uploadRes = await fetch(sig.uploadUrl, { method: "POST", body: form });
+      const uploadJson = await uploadRes.json();
+      if (!uploadRes.ok || !uploadJson.secure_url) {
+        throw new Error(uploadJson?.error?.message || "Cloudinary upload failed.");
+      }
+      setBannerUrl(uploadJson.secure_url);
     } catch (err) {
-      setBannerErr(getErrMessage(err, "Could not update host limits."));
+      setErrorMsg(err instanceof Error ? err.message : "Banner upload failed.");
     } finally {
-      setBusyKey(null);
+      setUploadingBanner(false);
     }
   };
 
-  const handleSuspendHost = async (e: React.FormEvent) => {
+  const addTier = () => {
+    setTiers((prev) => [
+      ...prev,
+      {
+        name: "VIP Access",
+        description: "",
+        priceNaira: "15000",
+        capacity: "50",
+        minPerOrder: "1",
+        maxPerOrder: "5",
+      },
+    ]);
+  };
+
+  const updateTier = (index: number, field: keyof TicketTierForm, value: string) => {
+    setTiers((prev) => prev.map((t, idx) => (idx === index ? { ...t, [field]: value } : t)));
+  };
+
+  const removeTier = (index: number) => {
+    if (tiers.length <= 1) return;
+    setTiers((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const handleCreateEvent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!suspendHost || !suspendReason.trim()) return;
-    setBannerErr(null);
-    setBannerMsg(null);
-    setBusyKey(`suspend-${suspendHost.id}`);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+
+    if (!startAt || !endAt) {
+      setErrorMsg("Select both event start and end date/time.");
+      return;
+    }
+
+    setSubmitting(true);
     try {
-      await suspendAdminHost(suspendHost.id, {
-        reason: suspendReason.trim(),
-        refundBuyers,
+      const created = await apiRequest<HostEventDto>("/api/v1/host/events", {
+        method: "POST",
+        body: {
+          title: title.trim(),
+          description: description.trim(),
+          category: category || "music",
+          isVirtual,
+          ...(isVirtual
+            ? { onlineUrl: onlineUrl.trim() }
+            : {
+                venue: {
+                  name: venueName.trim(),
+                  address: venueAddress.trim(),
+                  city,
+                  ...(mapUrl.trim() ? { mapUrl: mapUrl.trim() } : {}),
+                },
+              }),
+          startAt: new Date(startAt).toISOString(),
+          endAt: new Date(endAt).toISOString(),
+          timezone: "Africa/Lagos",
+          ...(bannerUrl.trim() ? { bannerUrl: bannerUrl.trim() } : {}),
+          refundPolicy: {
+            type: refundType,
+            ...(refundType === "UNTIL_DATE" && refundDeadline
+              ? { refundDeadline: new Date(refundDeadline).toISOString() }
+              : {}),
+          },
+          feeBearer,
+          ticketTypes: tiers.map((t, idx) => ({
+            name: t.name.trim(),
+            ...(t.description.trim() ? { description: t.description.trim() } : {}),
+            priceMinor: Math.round(Math.max(0, Number(t.priceNaira || 0)) * 100),
+            capacity: Math.max(1, Number(t.capacity || 1)),
+            minPerOrder: Math.max(1, Number(t.minPerOrder || 1)),
+            maxPerOrder: Math.max(1, Number(t.maxPerOrder || 10)),
+            sortOrder: idx,
+          })),
+        },
       });
-      setBannerMsg("Host suspended and live events/payouts frozen.");
-      setSuspendHost(null);
-      setSuspendReason("");
-      await loadHosts();
+
+      if (publishImmediately) {
+        await apiRequest<HostEventDto>(
+          `/api/v1/host/events/${encodeURIComponent(created.id)}/publish`,
+          { method: "POST" }
+        );
+      }
+
+      router.push(`/host/events/${created.id}`);
     } catch (err) {
-      setBannerErr(getErrMessage(err, "Host suspension failed."));
+      setErrorMsg(err instanceof ApiError ? err.message : "Failed to create event.");
     } finally {
-      setBusyKey(null);
+      setSubmitting(false);
     }
   };
 
-  const handleUnsuspendHost = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!unsuspendHost || unsuspendNote.trim().length < 5) return;
-    setBannerErr(null);
-    setBannerMsg(null);
-    setBusyKey(`unsuspend-${unsuspendHost.id}`);
-    try {
-      await unsuspendAdminHost(unsuspendHost.id, unsuspendNote.trim());
-      setBannerMsg("Host suspension lifted and account restored.");
-      setUnsuspendHost(null);
-      setUnsuspendNote("");
-      await loadHosts();
-    } catch (err) {
-      setBannerErr(getErrMessage(err, "Failed to lift host suspension."));
-    } finally {
-      setBusyKey(null);
-    }
-  };
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#070707] text-white flex items-center justify-center gap-2 font-mono text-xs">
+        <Loader2 className="h-5 w-5 animate-spin text-[#9ee04a]" />
+        <span>Loading Host Studio...</span>
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-6 text-white">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <p className="text-xs font-mono uppercase tracking-wider text-[#9ee04a]">
-            Organizer Compliance, Bank Recipients & Settlement Mode
-          </p>
-          <h1 className="text-2xl font-black tracking-tight mt-0.5">
-            Hosts & Verification
-          </h1>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search className="h-3.5 w-3.5 text-white/40 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Search host display name..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-8 pr-3 py-1.5 rounded-xl bg-[#161616] border border-white/15 text-xs font-mono text-white placeholder:text-white/40 focus:outline-none focus:border-[#9ee04a]"
-            />
+    <div className="min-h-screen bg-[#070707] text-white py-10 px-4">
+      <div className="max-w-4xl mx-auto space-y-8">
+        <div className="border-b border-white/10 pb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <p className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-widest text-[#9ee04a]">
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Self-Service Organizer Studio</span>
+            </p>
+            <h1 className="text-3xl font-black tracking-tight mt-1">Host an Event</h1>
           </div>
 
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-1.5 rounded-xl bg-[#161616] border border-white/15 text-xs font-mono text-white"
-          >
-            <option value="">All Verification States</option>
-            <option value="PENDING">PENDING</option>
-            <option value="VERIFIED">VERIFIED</option>
-            <option value="REJECTED">REJECTED</option>
-            <option value="UNVERIFIED">UNVERIFIED</option>
-          </select>
-
-          <button
-            type="button"
-            onClick={() => void loadHosts()}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#141414] px-3 py-1.5 text-xs font-mono font-bold text-white/80 hover:text-white"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span>Refresh</span>
-          </button>
+          {isHost && (
+            <Link
+              href="/dashboard"
+              className="px-4 py-2.5 rounded-xl border border-white/15 bg-white/5 hover:border-[#9ee04a] text-xs font-mono font-bold uppercase"
+            >
+              Open Host Dashboard →
+            </Link>
+          )}
         </div>
-      </div>
 
-      {bannerErr && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs font-mono text-rose-300 flex items-center gap-2">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{bannerErr}</span>
-        </div>
-      )}
-      {bannerMsg && (
-        <div className="rounded-xl border border-[#9ee04a]/40 bg-[#9ee04a]/10 p-3.5 text-xs font-mono text-[#9ee04a] flex items-center gap-2">
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          <span>{bannerMsg}</span>
-        </div>
-      )}
+        {user && <PhoneVerificationCard />}
+        {user && isHost && <HostBankGuard />}
 
-      <div className="rounded-2xl border border-white/15 bg-[#0f0f0f] overflow-hidden">
-        {loading ? (
-          <div className="py-14 flex items-center justify-center gap-2 text-xs font-mono text-white/60">
-            <Loader2 className="h-5 w-5 animate-spin text-[#9ee04a]" />
-            <span>Loading registered hosts...</span>
-          </div>
-        ) : hosts.length === 0 ? (
-          <p className="py-10 text-center text-xs font-mono text-white/55">
-            No hosts match the current filter.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs font-mono">
-              <thead className="border-b border-white/10 bg-[#141414] text-white/55 uppercase">
-                <tr>
-                  <th className="py-3 px-4">Host / Legal Entity</th>
-                  <th className="py-3 px-4">Verification</th>
-                  <th className="py-3 px-4">Payout Bank & Recipient</th>
-                  <th className="py-3 px-4">Cap & Settlement</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/10">
-                {hosts.map((h) => {
-                  const displayName =
-                    h.displayName || h.organisationName || h.organizationName || h.id;
-                  const orgName = h.organisationName || h.organizationName;
-                  const vStatus = (
-                    h.verificationStatus ||
-                    h.status ||
-                    "UNVERIFIED"
-                  ).toUpperCase();
-                  const isSuspended = (h.status || "").toUpperCase() === "SUSPENDED";
-                  const capValue =
-                    h.maxCapacityPerTicketType ?? h.maxEventCapacity ?? null;
-                  const isEarly = Boolean(
-                    h.earlyPayoutEnabled ?? h.earlyPayoutEligible
-                  );
-                  const isInstant = Boolean(h.instantSettlement);
-
-                  return (
-                    <tr key={h.id}>
-                      <td className="py-3.5 px-4 align-top space-y-0.5">
-                        <div className="font-bold text-white">{displayName}</div>
-                        {orgName && orgName !== displayName && (
-                          <div className="text-[11px] text-white/65">{orgName}</div>
-                        )}
-                        {h.legalName && (
-                          <div className="text-[11px] text-white/55">
-                            Legal: {h.legalName}
-                          </div>
-                        )}
-                        {h.email && (
-                          <div className="text-[10px] text-white/45">{h.email}</div>
-                        )}
-                      </td>
-
-                      <td className="py-3.5 px-4 align-top space-y-1">
-                        <span
-                          className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${
-                            isSuspended
-                              ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
-                              : vStatus === "VERIFIED"
-                              ? "border-[#9ee04a]/40 bg-[#9ee04a]/15 text-[#9ee04a]"
-                              : vStatus === "REJECTED"
-                              ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
-                              : "border-white/15 bg-white/5 text-amber-300"
-                          }`}
-                        >
-                          {isSuspended ? "SUSPENDED" : vStatus}
-                        </span>
-                        {h.verificationNote && (
-                          <p className="text-[10px] text-white/50 max-w-[180px]">
-                            {h.verificationNote}
-                          </p>
-                        )}
-                      </td>
-
-                      <td className="py-3.5 px-4 align-top space-y-0.5">
-                        {h.bankDetails ? (
-                          <>
-                            <div className="flex items-center gap-1 text-white/85">
-                              <Landmark className="h-3 w-3 text-[#9ee04a]" />
-                              <span>
-                                {h.bankDetails.bankName} (••••
-                                {h.bankDetails.accountNumberLast4})
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-white/60">
-                              {h.bankDetails.accountName}
-                            </div>
-                            {h.bankDetails.recipientCode && (
-                              <div className="text-[10px] text-white/40">
-                                {h.bankDetails.recipientCode}
-                              </div>
-                            )}
-                          </>
-                        ) : (
-                          <span className="text-white/45">No bank linked</span>
-                        )}
-                      </td>
-
-                      <td className="py-3.5 px-4 align-top space-y-1">
-                        <div className="text-white/80">
-                          Tier Cap:{" "}
-                          <strong>{capValue !== null ? capValue : "Platform Default"}</strong>
-                        </div>
-                        <div className="flex flex-wrap gap-1">
-                          <span
-                            className={`rounded px-2 py-0.5 text-[10px] font-bold ${
-                              isInstant
-                                ? "bg-indigo-500/20 text-indigo-300"
-                                : "bg-emerald-500/15 text-emerald-300"
-                            }`}
-                          >
-                            {isInstant ? "INSTANT SPLIT" : "ESCROW HOLD"}
-                          </span>
-                          {isEarly && (
-                            <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-300">
-                              EARLY PAYOUT
-                            </span>
-                          )}
-                        </div>
-                      </td>
-
-                      <td className="py-3.5 px-4 align-top">
-                        <div className="flex flex-wrap items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            disabled={busyKey === `verify-${h.id}`}
-                            onClick={() => {
-                              setVerifyTarget({ host: h, decision: "APPROVE" });
-                              setVerifyNote("");
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[#9ee04a] px-2.5 py-1.5 text-[11px] font-extrabold uppercase text-black"
-                          >
-                            <BadgeCheck className="h-3.5 w-3.5" />
-                            <span>Verify</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={busyKey === `verify-${h.id}`}
-                            onClick={() => {
-                              setVerifyTarget({ host: h, decision: "REJECT" });
-                              setVerifyNote("");
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-bold uppercase text-white/75"
-                          >
-                            <XCircle className="h-3.5 w-3.5" />
-                            <span>Reject</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setLimitsHost(h);
-                              setUseDefaultCap(capValue === null);
-                              setCapInput(String(capValue ?? 500));
-                              setEarlyPayout(isEarly);
-                              setInstantSettlement(isInstant);
-                              setLimitsNote("");
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 hover:border-[#9ee04a] px-2.5 py-1.5 text-[11px] font-bold uppercase text-white"
-                          >
-                            <Sliders className="h-3.5 w-3.5 text-[#9ee04a]" />
-                            <span>Limits</span>
-                          </button>
-
-                          {isSuspended ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setUnsuspendHost(h);
-                                setUnsuspendNote("");
-                              }}
-                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-bold uppercase text-emerald-300"
-                            >
-                              <RotateCcw className="h-3.5 w-3.5" />
-                              <span>Unsuspend</span>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setSuspendHost(h)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-bold uppercase text-rose-300"
-                            >
-                              <Ban className="h-3.5 w-3.5" />
-                              <span>Suspend</span>
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+        {errorMsg && (
+          <div className="p-4 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs font-mono">
+            {errorMsg}
           </div>
         )}
-      </div>
 
-      {/* Host Verification Decision Modal */}
-      {verifyTarget && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={handleConfirmVerification}
-            className="w-full max-w-md rounded-2xl border border-white/20 bg-[#111111] p-6 space-y-4"
-          >
-            <h3 className="text-lg font-extrabold">
-              {verifyTarget.decision === "APPROVE"
-                ? "Approve Host Verification"
-                : "Reject Host Verification"}
-            </h3>
-            <p className="text-xs font-mono text-white/70">
-              Host: {verifyTarget.host.displayName || verifyTarget.host.id}
-              {verifyTarget.host.legalName
-                ? ` • Legal name: ${verifyTarget.host.legalName}`
-                : ""}
+        {successMsg && (
+          <div className="p-4 rounded-xl border border-[#9ee04a] bg-[#9ee04a]/15 text-[#9ee04a] text-xs font-mono font-bold flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{successMsg}</span>
+          </div>
+        )}
+
+        {!user ? (
+          <div className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-10 text-center space-y-4">
+            <h2 className="text-xl font-extrabold">Sign in to Launch Your Event</h2>
+            <p className="text-xs text-white/60 max-w-md mx-auto">
+              Create an account or sign in to set up your organizer profile, ticket tiers, and NIBSS payout bank details.
             </p>
-            <div>
-              <label className="block text-xs font-mono text-white/75 mb-1">
-                Review Note (optional)
-              </label>
-              <textarea
-                rows={3}
-                value={verifyNote}
-                onChange={(e) => setVerifyNote(e.target.value)}
-                placeholder="Identity & bank account name match confirmed..."
-                className="w-full rounded-xl border border-white/15 bg-[#181818] p-3 text-sm text-white"
-              />
-            </div>
+            <Link
+              href="/login"
+              className="inline-flex px-6 py-3 rounded-xl bg-[#9ee04a] text-black text-xs font-mono font-extrabold uppercase"
+            >
+              Sign Up / Sign In
+            </Link>
+          </div>
+        ) : !isHost ? (
+          <div className="space-y-6">
+            {/* Contact Verification Step if email or phone is unverified */}
+            {needsVerification && (
+              <div className="rounded-2xl border border-amber-500/40 bg-[#0f0f0f] p-6 space-y-4">
+                <div className="space-y-1">
+                  <p className="text-xs font-mono uppercase text-amber-300 font-bold">
+                    Step 1 of 2 • Verify Contact Channels
+                  </p>
+                  <h2 className="text-lg font-extrabold">
+                    Verify Your Email &amp; Nigerian Phone Number
+                  </h2>
+                  <p className="text-xs text-white/60">
+                    Email Verified:{" "}
+                    <strong className={user.emailVerified ? "text-[#9ee04a]" : "text-rose-400"}>
+                      {user.emailVerified ? "Yes" : "No"}
+                    </strong>{" "}
+                    • Phone Verified:{" "}
+                    <strong className={user.phoneVerified ? "text-[#9ee04a]" : "text-rose-400"}>
+                      {user.phoneVerified ? "Yes" : "No"}
+                    </strong>
+                  </p>
+                </div>
 
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setVerifyTarget(null)}
-                className="rounded-xl border border-white/15 px-4 py-2 text-xs font-mono uppercase text-white/70"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={busyKey === `verify-${verifyTarget.host.id}`}
-                className={`rounded-xl px-4 py-2 text-xs font-mono font-extrabold uppercase ${
-                  verifyTarget.decision === "APPROVE"
-                    ? "bg-[#9ee04a] text-black"
-                    : "bg-rose-500 text-white"
-                }`}
-              >
-                {verifyTarget.decision === "APPROVE" ? "Confirm Verify" : "Confirm Reject"}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+                <div className="flex gap-2 text-xs font-mono">
+                  <button
+                    type="button"
+                    disabled={Boolean(user.phoneVerified)}
+                    onClick={() => selectContactKind("PHONE")}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border ${
+                      contactKind === "PHONE"
+                        ? "border-[#9ee04a] bg-[#9ee04a]/15 text-[#9ee04a] font-bold"
+                        : "border-white/15 text-white/60"
+                    } disabled:cursor-not-allowed disabled:opacity-40`}
+                  >
+                    <Phone className="h-3.5 w-3.5" />
+                    <span>Verify Phone</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(user.emailVerified)}
+                    onClick={() => selectContactKind("EMAIL")}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border ${
+                      contactKind === "EMAIL"
+                        ? "border-[#9ee04a] bg-[#9ee04a]/15 text-[#9ee04a] font-bold"
+                        : "border-white/15 text-white/60"
+                    } disabled:cursor-not-allowed disabled:opacity-40`}
+                  >
+                    <Mail className="h-3.5 w-3.5" />
+                    <span>Verify Email</span>
+                  </button>
+                </div>
 
-      {/* Host Limits & Settlement Mode Modal */}
-      {limitsHost && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={handleSaveLimits}
-            className="w-full max-w-md rounded-2xl border border-white/20 bg-[#111111] p-6 space-y-4"
-          >
-            <h3 className="text-lg font-extrabold">
-              Configure Host Limits & Settlement
-            </h3>
-
-            <label className="flex items-center gap-2.5 text-xs font-mono text-white/80">
-              <input
-                type="checkbox"
-                checked={useDefaultCap}
-                onChange={(e) => setUseDefaultCap(e.target.checked)}
-                className="accent-[#9ee04a]"
-              />
-              <span>Use platform default per-ticket-type capacity cap</span>
-            </label>
-
-            {!useDefaultCap && (
-              <div>
-                <label className="block text-xs font-mono text-white/75 mb-1">
-                  Custom Per-Ticket-Type Capacity Cap *
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  required
-                  value={capInput}
-                  onChange={(e) => setCapInput(e.target.value)}
-                  className="w-full rounded-xl border border-white/15 bg-[#181818] p-3 text-sm text-white"
-                />
+                {!codeSent ? (
+                  <form onSubmit={handleRequestContactOtp} className="flex flex-col sm:flex-row gap-3">
+                    <input
+                      type={contactKind === "EMAIL" ? "email" : "tel"}
+                      required
+                      value={contactValue}
+                      onChange={(e) => setContactValue(e.target.value)}
+                      placeholder={
+                        contactKind === "EMAIL" ? "you@example.com" : "+2348031234567"
+                      }
+                      className="flex-1 px-4 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white focus:outline-none focus:border-[#9ee04a]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={verifyingContact}
+                      className="px-5 py-2.5 rounded-xl bg-[#9ee04a] text-black text-xs font-mono font-extrabold uppercase"
+                    >
+                      {verifyingContact ? "Sending..." : "Send Code"}
+                    </button>
+                  </form>
+                ) : (
+                  <form onSubmit={handleConfirmContactOtp} className="flex flex-col sm:flex-row gap-3">
+                    <input
+                      type="text"
+                      required
+                      maxLength={6}
+                      value={contactCode}
+                      onChange={(e) => setContactCode(e.target.value)}
+                      placeholder="Enter 6-digit verification code"
+                      className="flex-1 px-4 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm font-mono text-white focus:outline-none focus:border-[#9ee04a]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={verifyingContact}
+                      className="px-5 py-2.5 rounded-xl bg-[#9ee04a] text-black text-xs font-mono font-extrabold uppercase"
+                    >
+                      {verifyingContact ? "Confirming..." : "Confirm Code"}
+                    </button>
+                  </form>
+                )}
               </div>
             )}
 
-            <label className="flex items-center gap-2.5 text-xs font-mono text-white/80">
-              <input
-                type="checkbox"
-                checked={earlyPayout}
-                onChange={(e) => setEarlyPayout(e.target.checked)}
-                className="accent-[#9ee04a]"
-              />
-              <span>Allow early payout before event completion</span>
-            </label>
+            {/* Host Onboarding Form */}
+            <form
+              onSubmit={handleOnboardHost}
+              className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-6 space-y-4"
+            >
+              <div className="flex items-center gap-2 text-xs font-mono uppercase text-[#9ee04a]">
+                <Building2 className="h-4 w-4" />
+                <span>Activate Organizer Profile</span>
+              </div>
 
-            <label className="flex items-start gap-2.5 text-xs font-mono text-indigo-300">
-              <input
-                type="checkbox"
-                checked={instantSettlement}
-                onChange={(e) => setInstantSettlement(e.target.checked)}
-                className="accent-indigo-400 mt-0.5"
-              />
-              <span className="flex flex-col">
-                <span className="inline-flex items-center gap-1 font-bold">
-                  <Zap className="h-3.5 w-3.5" />
-                  Enable Instant Split Settlement
-                </span>
-                <span className="text-[11px] text-white/55 mt-0.5">
-                  Splits sales at checkout straight to host&apos;s bank (requires verified host with linked bank account).
-                </span>
-              </span>
-            </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-mono font-bold mb-1.5">
+                    Public Host Display Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder="e.g. Lagos Jazz Collective"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white focus:outline-none focus:border-[#9ee04a]"
+                  />
+                </div>
 
-            <div>
-              <label className="block text-xs font-mono text-white/75 mb-1">
-                Audit Note (optional)
+                <div>
+                  <label className="block text-xs font-mono font-bold mb-1.5">
+                    Registered Company / Brand (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={organisationName}
+                    onChange={(e) => setOrganisationName(e.target.value)}
+                    placeholder="e.g. LJC Events Ltd"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white focus:outline-none focus:border-[#9ee04a]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-mono font-bold mb-1.5">Host Bio</label>
+                <textarea
+                  rows={3}
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value)}
+                  placeholder="Tell attendees about your events and experiences..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white focus:outline-none focus:border-[#9ee04a]"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-xs font-mono font-bold text-white/80">
+                  Public Social Handles (Helps attendees verify your brand)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <input
+                    type="text"
+                    value={instagram}
+                    onChange={(e) => setInstagram(e.target.value)}
+                    placeholder="Instagram (@handle)"
+                    className="w-full px-3.5 py-2 rounded-xl border border-white/15 bg-[#161616] text-xs font-mono text-white focus:outline-none focus:border-[#9ee04a]"
+                  />
+                  <input
+                    type="text"
+                    value={twitter}
+                    onChange={(e) => setTwitter(e.target.value)}
+                    placeholder="X / Twitter (@handle)"
+                    className="w-full px-3.5 py-2 rounded-xl border border-white/15 bg-[#161616] text-xs font-mono text-white focus:outline-none focus:border-[#9ee04a]"
+                  />
+                  <input
+                    type="text"
+                    value={tiktok}
+                    onChange={(e) => setTiktok(e.target.value)}
+                    placeholder="TikTok (@handle)"
+                    className="w-full px-3.5 py-2 rounded-xl border border-white/15 bg-[#161616] text-xs font-mono text-white focus:outline-none focus:border-[#9ee04a]"
+                  />
+                  <input
+                    type="text"
+                    value={website}
+                    onChange={(e) => setWebsite(e.target.value)}
+                    placeholder="Website (https://...)"
+                    className="w-full px-3.5 py-2 rounded-xl border border-white/15 bg-[#161616] text-xs font-mono text-white focus:outline-none focus:border-[#9ee04a]"
+                  />
+                </div>
+              </div>
+
+              <DirectorCodeInput
+                key={`host-onboard-director-code-${directorCodeResetKey}`}
+                context="signup"
+                onValidated={setDirectorCodeResult}
+                disabled={onboarding}
+              />
+
+              <button
+                type="submit"
+                disabled={onboarding || !verificationComplete}
+                className="px-6 py-3 rounded-xl bg-[#9ee04a] hover:bg-[#b2ee62] disabled:opacity-50 text-black text-xs font-mono font-extrabold uppercase tracking-wider flex items-center gap-2"
+              >
+                {onboarding ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+                <span>Activate Host Account</span>
+              </button>
+            </form>
+          </div>
+        ) : (
+          /* LIVE EVENT CREATION FORM */
+          <form onSubmit={handleCreateEvent} className="space-y-6">
+            <div className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-6 space-y-4">
+              <h2 className="text-lg font-extrabold">1. Event Details &amp; Schedule</h2>
+
+              <div>
+                <label className="block text-xs font-mono font-bold mb-1.5">Event Title *</label>
+                <input
+                  type="text"
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g. Detty December Rave: Victoria Island"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white focus:outline-none focus:border-[#9ee04a]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-mono font-bold mb-1.5">Description *</label>
+                <textarea
+                  rows={4}
+                  required
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Lineup, dress code, gate rules, and experience highlights..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white focus:outline-none focus:border-[#9ee04a]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-mono font-bold mb-1.5">Category *</label>
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white focus:outline-none focus:border-[#9ee04a]"
+                  >
+                    {categories.length === 0 && <option value="music">Music &amp; Nightlife</option>}
+                    {categories.map((cat) => (
+                      <option key={cat.id} value={cat.slug}>
+                        {cat.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-mono font-bold mb-1.5">Event Format *</label>
+                  <select
+                    value={isVirtual ? "VIRTUAL" : "IN_PERSON"}
+                    onChange={(e) => setIsVirtual(e.target.value === "VIRTUAL")}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white focus:outline-none focus:border-[#9ee04a]"
+                  >
+                    <option value="IN_PERSON">In-Person Venue</option>
+                    <option value="VIRTUAL">Virtual / Online Stream</option>
+                  </select>
+                </div>
+              </div>
+
+              {isVirtual ? (
+                <div>
+                  <label className="block text-xs font-mono font-bold mb-1.5">
+                    Private Joining Link (Revealed Only to Ticket Holders) *
+                  </label>
+                  <input
+                    type="url"
+                    required
+                    value={onlineUrl}
+                    onChange={(e) => setOnlineUrl(e.target.value)}
+                    placeholder="https://meet.google.com/..."
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white focus:outline-none focus:border-[#9ee04a]"
+                  />
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-mono font-bold mb-1.5">Venue Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={venueName}
+                      onChange={(e) => setVenueName(e.target.value)}
+                      placeholder="e.g. Landmark Centre"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white focus:outline-none focus:border-[#9ee04a]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-mono font-bold mb-1.5">City *</label>
+                    <select
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white focus:outline-none focus:border-[#9ee04a]"
+                    >
+                      {cities.length === 0 && <option value="Lagos">Lagos</option>}
+                      {cities.map((c) => (
+                        <option key={c.id} value={c.name}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-mono font-bold mb-1.5">
+                      Street Address *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={venueAddress}
+                      onChange={(e) => setVenueAddress(e.target.value)}
+                      placeholder="Plot 2 & 3 Water Corporation Drive, Victoria Island"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white focus:outline-none focus:border-[#9ee04a]"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-mono font-bold mb-1.5">
+                      Google Maps URL (Optional)
+                    </label>
+                    <input
+                      type="url"
+                      value={mapUrl}
+                      onChange={(e) => setMapUrl(e.target.value)}
+                      placeholder="https://maps.google.com/?q=..."
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white focus:outline-none focus:border-[#9ee04a]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-mono font-bold mb-1.5">
+                    Starts At (Africa/Lagos) *
+                  </label>
+                  <input
+                    type="datetime-local"
+                    required
+                    value={startAt}
+                    onChange={(e) => setStartAt(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white focus:outline-none focus:border-[#9ee04a]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-mono font-bold mb-1.5">
+                    Ends At (Africa/Lagos) *
+                  </label>
+                  <input
+                    type="datetime-local"
+                    required
+                    value={endAt}
+                    onChange={(e) => setEndAt(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white focus:outline-none focus:border-[#9ee04a]"
+                  />
+                </div>
+              </div>
+
+              {/* Banner Upload */}
+              <div className="space-y-2">
+                <label className="block text-xs font-mono font-bold">
+                  Event Cover Banner (Direct Upload or HTTPS URL)
+                </label>
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <input
+                    type="url"
+                    value={bannerUrl}
+                    onChange={(e) => setBannerUrl(e.target.value)}
+                    placeholder="https://res.cloudinary.com/..."
+                    className="flex-1 px-3.5 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white focus:outline-none focus:border-[#9ee04a]"
+                  />
+                  <label className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-white/20 bg-white/5 hover:border-[#9ee04a] text-xs font-mono font-bold cursor-pointer">
+                    <Upload className="h-4 w-4 text-[#9ee04a]" />
+                    <span>{uploadingBanner ? "Uploading..." : "Upload Image"}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      disabled={uploadingBanner}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) handleBannerUpload(file);
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Policy & Fee Bearer */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                <div>
+                  <label className="block text-xs font-mono font-bold mb-1.5">Refund Policy</label>
+                  <select
+                    value={refundType}
+                    onChange={(e) =>
+                      setRefundType(e.target.value as "NO_REFUNDS" | "UNTIL_DATE" | "FULL_REFUND")
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white"
+                  >
+                    <option value="NO_REFUNDS">No Refunds</option>
+                    <option value="UNTIL_DATE">Refundable Until Date</option>
+                    <option value="FULL_REFUND">Full Refund Anytime</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-mono font-bold mb-1.5">
+                    Slotty Service Fee Bearer
+                  </label>
+                  <select
+                    value={feeBearer}
+                    onChange={(e) => setFeeBearer(e.target.value as "BUYER" | "HOST")}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white"
+                  >
+                    <option value="BUYER">Buyer Pays Fee at Checkout</option>
+                    <option value="HOST">Host Absorbs Fee</option>
+                  </select>
+                </div>
+              </div>
+
+              {refundType === "UNTIL_DATE" && (
+                <div>
+                  <label className="block text-xs font-mono font-bold mb-1.5">
+                    Refund Cutoff Date &amp; Time *
+                  </label>
+                  <input
+                    type="datetime-local"
+                    required
+                    value={refundDeadline}
+                    onChange={(e) => setRefundDeadline(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-[#161616] text-sm text-white"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Ticket Tiers */}
+            <div className="rounded-2xl border border-white/10 bg-[#0f0f0f] p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-lg font-extrabold">2. Ticket Tiers &amp; Hard Capacity</h2>
+                  <p className="text-xs text-white/60">
+                    Set price to 0 for free RSVP passes. Inventory is enforced atomically.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={addTier}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-[#9ee04a] hover:text-black text-xs font-mono font-bold uppercase transition-colors"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Add Tier</span>
+                </button>
+              </div>
+
+              <div className="space-y-4">
+                {tiers.map((tier, idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-xl border border-white/10 bg-[#151515] p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-mono font-bold text-[#9ee04a]">
+                        Tier #{idx + 1}
+                      </span>
+                      {tiers.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeTier(idx)}
+                          className="text-rose-400 hover:text-rose-300 p-1"
+                          aria-label="Remove ticket tier"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-mono text-white/70 mb-1">
+                          Pass Name *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={tier.name}
+                          onChange={(e) => updateTier(idx, "name", e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-white/15 bg-[#0f0f0f] text-sm text-white"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-mono text-white/70 mb-1">
+                          Price (NGN) *
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="100"
+                          required
+                          value={tier.priceNaira}
+                          onChange={(e) => updateTier(idx, "priceNaira", e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-white/15 bg-[#0f0f0f] text-sm text-white"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-mono text-white/70 mb-1">
+                          Hard Capacity *
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          required
+                          value={tier.capacity}
+                          onChange={(e) => updateTier(idx, "capacity", e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-white/15 bg-[#0f0f0f] text-sm text-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#0f0f0f] p-5">
+              <label className="inline-flex items-center gap-2.5 text-xs font-mono cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={publishImmediately}
+                  onChange={(e) => setPublishImmediately(e.target.checked)}
+                  className="h-4 w-4 accent-[#9ee04a]"
+                />
+                <span>Publish immediately after creation</span>
               </label>
-              <input
-                type="text"
-                value={limitsNote}
-                onChange={(e) => setLimitsNote(e.target.value)}
-                placeholder="Reason for limit or settlement override..."
-                className="w-full rounded-xl border border-white/15 bg-[#181818] p-2.5 text-xs text-white"
-              />
-            </div>
 
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setLimitsHost(null)}
-                className="rounded-xl border border-white/15 px-4 py-2 text-xs font-mono uppercase text-white/70"
-              >
-                Cancel
-              </button>
               <button
                 type="submit"
-                disabled={busyKey === `limits-${limitsHost.id}`}
-                className="rounded-xl bg-[#9ee04a] px-4 py-2 text-xs font-mono font-extrabold uppercase text-black"
+                disabled={submitting}
+                className="px-6 py-3.5 rounded-xl bg-[#9ee04a] hover:bg-[#b2ee62] disabled:opacity-50 text-black text-xs font-mono font-extrabold uppercase tracking-wider flex items-center justify-center gap-2"
               >
-                Save Limits
+                {submitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Saving Event...</span>
+                  </>
+                ) : (
+                  <>
+                    <Rocket className="h-4 w-4" />
+                    <span>{publishImmediately ? "Create & Publish Event" : "Save as Draft"}</span>
+                  </>
+                )}
               </button>
             </div>
           </form>
-        </div>
-      )}
-
-      {/* Suspend Host Modal */}
-      {suspendHost && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={handleSuspendHost}
-            className="w-full max-w-md rounded-2xl border border-rose-500/35 bg-[#111111] p-6 space-y-4"
-          >
-            <h3 className="text-lg font-extrabold text-rose-300">Suspend Host</h3>
-            <p className="text-xs text-white/70">
-              Freezes host account, holds all pending payouts, and suspends live events.
-            </p>
-            <textarea
-              rows={3}
-              required
-              value={suspendReason}
-              onChange={(e) => setSuspendReason(e.target.value)}
-              placeholder="Compliance / fraud investigation reason..."
-              className="w-full rounded-xl border border-white/15 bg-[#181818] p-3 text-sm text-white"
-            />
-            <label className="flex items-center gap-2.5 text-xs font-mono text-white/80">
-              <input
-                type="checkbox"
-                checked={refundBuyers}
-                onChange={(e) => setRefundBuyers(e.target.checked)}
-                className="accent-rose-500"
-              />
-              <span>Automatically initiate refunds for active ticket buyers</span>
-            </label>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setSuspendHost(null)}
-                className="rounded-xl border border-white/15 px-4 py-2 text-xs font-mono uppercase text-white/70"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={busyKey === `suspend-${suspendHost.id}`}
-                className="rounded-xl bg-rose-500 px-4 py-2 text-xs font-mono font-extrabold uppercase text-white"
-              >
-                Suspend Host
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Lift Host Suspension Modal */}
-      {unsuspendHost && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={handleUnsuspendHost}
-            className="w-full max-w-md rounded-2xl border border-white/20 bg-[#111111] p-6 space-y-4"
-          >
-            <h3 className="text-lg font-extrabold">Lift Host Suspension</h3>
-            <p className="text-xs font-mono text-white/70">
-              Restore{" "}
-              <span className="text-white font-bold">
-                {unsuspendHost.organisationName ||
-                  unsuspendHost.organizationName ||
-                  unsuspendHost.displayName ||
-                  unsuspendHost.email ||
-                  unsuspendHost.id}
-              </span>
-              . Audit note must be at least 5 characters.
-            </p>
-            <div>
-              <label className="block text-xs font-mono font-bold mb-1">
-                Audit Note *
-              </label>
-              <textarea
-                rows={3}
-                required
-                minLength={5}
-                maxLength={1000}
-                value={unsuspendNote}
-                onChange={(e) => setUnsuspendNote(e.target.value)}
-                placeholder="Investigation closed; identity confirmed"
-                className="w-full rounded-xl border border-white/15 bg-[#181818] p-3 text-sm text-white focus:border-[#9ee04a] focus:outline-none"
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setUnsuspendHost(null)}
-                className="rounded-xl border border-white/15 px-4 py-2 text-xs font-mono uppercase text-white/70"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={
-                  busyKey === `unsuspend-${unsuspendHost.id}` ||
-                  unsuspendNote.trim().length < 5
-                }
-                className="rounded-xl bg-[#9ee04a] disabled:opacity-50 px-4 py-2 text-xs font-mono font-extrabold uppercase text-black"
-              >
-                Confirm Unsuspend
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

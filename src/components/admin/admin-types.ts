@@ -3,6 +3,7 @@ export type StaffRole = "SUPER_ADMIN" | "FINANCE" | "SUPPORT" | "MODERATOR";
 export type AdminSectionId =
   | "overview"
   | "hosts"
+  | "director-codes"
   | "events"
   | "capacity"
   | "users"
@@ -55,6 +56,7 @@ export const ROLE_PERMISSIONS: Record<StaffRole, AdminSectionId[]> = {
   SUPER_ADMIN: [
     "overview",
     "hosts",
+    "director-codes",
     "events",
     "capacity",
     "users",

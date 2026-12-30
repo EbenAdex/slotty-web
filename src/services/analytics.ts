@@ -1,3 +1,5 @@
+
+import { apiRequest } from "@/lib/api-client";
 export interface TierSalesBreakdown {
   tierId: string;
   tierName: string;
@@ -125,45 +127,33 @@ const MOCK_ATTENDEES: AttendeeRecord[] = [
   },
 ];
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "";
+const HAS_EXPLICIT_API_URL = Boolean((process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, ""));
 
 export async function fetchEventAnalyticsApi(eventId: string): Promise<EventAnalyticsData> {
-  if (!API_BASE_URL) {
+  if (!HAS_EXPLICIT_API_URL) {
     return MOCK_ANALYTICS;
   }
 
   try {
-    const response = await fetch(`${API_BASE_URL}/events/${eventId}/analytics`, {
-      headers: { "Content-Type": "application/json" },
-    });
-
-    if (!response.ok) {
-      return MOCK_ANALYTICS;
-    }
-
-    const result = await response.json();
-    return result.data || MOCK_ANALYTICS;
+    const data = await apiRequest<EventAnalyticsData | null>(
+      `/events/${encodeURIComponent(eventId)}/analytics`
+    );
+    return data || MOCK_ANALYTICS;
   } catch {
     return MOCK_ANALYTICS;
   }
 }
 
 export async function fetchEventAttendeesApi(eventId: string): Promise<AttendeeRecord[]> {
-  if (!API_BASE_URL) {
+  if (!HAS_EXPLICIT_API_URL) {
     return MOCK_ATTENDEES;
   }
 
   try {
-    const response = await fetch(`${API_BASE_URL}/events/${eventId}/attendees`, {
-      headers: { "Content-Type": "application/json" },
-    });
-
-    if (!response.ok) {
-      return MOCK_ATTENDEES;
-    }
-
-    const result = await response.json();
-    return result.data || MOCK_ATTENDEES;
+    const data = await apiRequest<AttendeeRecord[] | null>(
+      `/events/${encodeURIComponent(eventId)}/attendees`
+    );
+    return data || MOCK_ATTENDEES;
   } catch {
     return MOCK_ATTENDEES;
   }

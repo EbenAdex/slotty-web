@@ -1,3 +1,5 @@
+import { apiRequestWithMeta, formatApiError } from "@/lib/api-client";
+
 export type RefundPolicyType = "NO_REFUNDS" | "UP_TO_48H" | "HOST_DISCRETION";
 
 export interface VoidOrderPayload {
@@ -15,7 +17,7 @@ export interface InitiateTransferPayload {
   recipientEmail: string;
 }
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "";
+const HAS_EXPLICIT_API_URL = Boolean((process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, ""));
 
 /**
  * Host manual action to void an order and reverse Paystack transaction BEFORE event payout.
@@ -23,7 +25,7 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "";
 export async function voidHostOrderApi(
   payload: VoidOrderPayload
 ): Promise<{ success: boolean; message: string }> {
-  if (!API_BASE_URL) {
+  if (!HAS_EXPLICIT_API_URL) {
     return {
       success: true,
       message: `Order ${payload.orderReference} voided. Paystack reversal initiated and ticket capacity restocked.`,
@@ -31,14 +33,21 @@ export async function voidHostOrderApi(
   }
 
   try {
-    const res = await fetch(`${API_BASE_URL}/host/orders/void`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    return await res.json();
-  } catch {
-    return { success: false, message: "Failed to void order." };
+    const res = await apiRequestWithMeta<{ success?: boolean; message?: string } | null>(
+      "/host/orders/void",
+      {
+        method: "POST",
+        body: payload,
+      }
+    );
+    const ok = res.data?.success !== false;
+    const message =
+      res.message && res.message !== "OK"
+        ? res.message
+        : res.data?.message || `Order ${payload.orderReference} voided.`;
+    return { success: ok, message };
+  } catch (err) {
+    return { success: false, message: formatApiError(err, "Could not void order.") };
   }
 }
 
@@ -48,7 +57,7 @@ export async function voidHostOrderApi(
 export async function cancelHostedEventApi(
   payload: CancelEventPayload
 ): Promise<{ success: boolean; message: string }> {
-  if (!API_BASE_URL) {
+  if (!HAS_EXPLICIT_API_URL) {
     return {
       success: true,
       message: `Event cancelled. All ticket holders notified and automatic Paystack reversals queued.`,
@@ -56,14 +65,21 @@ export async function cancelHostedEventApi(
   }
 
   try {
-    const res = await fetch(`${API_BASE_URL}/host/events/cancel`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    return await res.json();
-  } catch {
-    return { success: false, message: "Failed to cancel event." };
+    const res = await apiRequestWithMeta<{ success?: boolean; message?: string } | null>(
+      "/host/events/cancel",
+      {
+        method: "POST",
+        body: payload,
+      }
+    );
+    const ok = res.data?.success !== false;
+    const message =
+      res.message && res.message !== "OK"
+        ? res.message
+        : res.data?.message || "Event cancelled.";
+    return { success: ok, message };
+  } catch (err) {
+    return { success: false, message: formatApiError(err, "Could not cancel event.") };
   }
 }
 
@@ -73,7 +89,7 @@ export async function cancelHostedEventApi(
 export async function initiateTicketTransferApi(
   payload: InitiateTransferPayload
 ): Promise<{ success: boolean; message: string }> {
-  if (!API_BASE_URL) {
+  if (!HAS_EXPLICIT_API_URL) {
     return {
       success: true,
       message: `Ticket successfully transferred to ${payload.recipientEmail}!`,
@@ -81,13 +97,20 @@ export async function initiateTicketTransferApi(
   }
 
   try {
-    const res = await fetch(`${API_BASE_URL}/tickets/transfer`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    return await res.json();
-  } catch {
-    return { success: false, message: "Failed to transfer ticket." };
+    const res = await apiRequestWithMeta<{ success?: boolean; message?: string } | null>(
+      "/tickets/transfer",
+      {
+        method: "POST",
+        body: payload,
+      }
+    );
+    const ok = res.data?.success !== false;
+    const message =
+      res.message && res.message !== "OK"
+        ? res.message
+        : res.data?.message || `Ticket transferred to ${payload.recipientEmail}.`;
+    return { success: ok, message };
+  } catch (err) {
+    return { success: false, message: formatApiError(err, "Could not transfer ticket.") };
   }
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
@@ -17,7 +17,16 @@ import {
 import { useAuth } from "@/components/shared/AuthProvider";
 import { apiRequest, ApiError } from "@/lib/api-client";
 import { calculateServiceFee } from "@/lib/checkout-fees";
+import {
+  extractOrderDirectorDiscount,
+  getDirectorCodeErrorMessage,
+  isInvalidDirectorCodeError,
+  saveOrderDirectorDiscount,
+  type DirectorOrderDiscount,
+} from "@/lib/director-codes";
 import { formatNairaFromMinor } from "@/types/api";
+import { DirectorCodeInput } from "@/components/shared/DirectorCodeInput";
+import type { ValidatedDirectorCode } from "@/types/director-codes";
 
 interface TicketTierDto {
   id?: string;
@@ -42,6 +51,14 @@ interface EventDetailDto {
 }
 
 interface CheckoutResponseDto {
+  order?: {
+    reference?: string;
+    status?: string;
+    directorDiscount?: DirectorOrderDiscount | null;
+  };
+  payment?: {
+    authorizationUrl?: string;
+  };
   reference?: string;
   orderReference?: string;
   authorizationUrl?: string;
@@ -49,12 +66,28 @@ interface CheckoutResponseDto {
   checkoutUrl?: string;
   paystackUrl?: string;
   status?: string;
+  directorDiscount?: DirectorOrderDiscount | null;
   data?: {
+    order?: {
+      reference?: string;
+      directorDiscount?: DirectorOrderDiscount | null;
+    };
+    payment?: {
+      authorizationUrl?: string;
+    };
     reference?: string;
     authorizationUrl?: string;
     paymentUrl?: string;
     status?: string;
+    directorDiscount?: DirectorOrderDiscount | null;
   };
+}
+
+function generateIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `slt-${crypto.randomUUID()}`;
+  }
+  return `slt-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
 export default function CheckoutContent() {
@@ -74,8 +107,27 @@ export default function CheckoutContent() {
 
   const [buyerName, setBuyerName] = useState("");
   const [buyerEmail, setBuyerEmail] = useState("");
+  const [idempotencyKey, setIdempotencyKey] = useState<string>(() =>
+    generateIdempotencyKey()
+  );
+  const [validatedDirectorCode, setValidatedDirectorCode] =
+    useState<ValidatedDirectorCode | null>(null);
+  const [directorCodeResetKey, setDirectorCodeResetKey] = useState(0);
+  const lastDirectorCodeRef = useRef<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const handleDirectorCodeValidated = useCallback(
+    (result: ValidatedDirectorCode | null) => {
+      const nextCode = result?.code ?? null;
+      setValidatedDirectorCode(result);
+      if (lastDirectorCodeRef.current !== nextCode) {
+        lastDirectorCodeRef.current = nextCode;
+        setIdempotencyKey(generateIdempotencyKey());
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     if (user?.fullName && !buyerName) setBuyerName(user.fullName);
@@ -141,6 +193,8 @@ export default function CheckoutContent() {
 
   const paidTicketCount = activeTier && activeTier.priceMinor > 0 ? quantity : 0;
   const fees = calculateServiceFee(subtotalMinor, paidTicketCount);
+  const displayedTotalMinor =
+    validatedDirectorCode?.finalTotalMinor ?? fees.totalMinor;
 
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -163,27 +217,45 @@ export default function CheckoutContent() {
     try {
       const res = await apiRequest<CheckoutResponseDto>("/api/v1/checkout", {
         method: "POST",
+        headers: {
+          "Idempotency-Key": idempotencyKey,
+        },
         body: {
           eventId,
           items: [{ ticketTypeId, quantity }],
-          buyerName: buyerName.trim() || user?.fullName || "Guest Attendee",
-          buyerEmail: buyerEmail.trim(),
+          buyer: {
+            name: buyerName.trim() || user?.fullName || "Guest Attendee",
+            email: buyerEmail.trim(),
+            ...(user?.phone?.trim() ? { phone: user.phone.trim() } : {}),
+          },
+          ...(validatedDirectorCode
+            ? { directorCode: validatedDirectorCode.code }
+            : {}),
         },
       });
 
       const redirectUrl =
+        res?.payment?.authorizationUrl ||
         res?.authorizationUrl ||
         res?.paymentUrl ||
         res?.checkoutUrl ||
         res?.paystackUrl ||
+        res?.data?.payment?.authorizationUrl ||
         res?.data?.authorizationUrl ||
         res?.data?.paymentUrl;
 
       const reference =
+        res?.order?.reference ||
         res?.reference ||
         res?.orderReference ||
+        res?.data?.order?.reference ||
         res?.data?.reference ||
         "";
+
+      const appliedDiscount = extractOrderDirectorDiscount(res);
+      if (reference && appliedDiscount) {
+        saveOrderDirectorDiscount(reference, appliedDiscount);
+      }
 
       if (redirectUrl) {
         window.location.href = redirectUrl;
@@ -197,6 +269,19 @@ export default function CheckoutContent() {
 
       router.push("/tickets");
     } catch (err) {
+      if (isInvalidDirectorCodeError(err)) {
+        lastDirectorCodeRef.current = null;
+        setValidatedDirectorCode(null);
+        setDirectorCodeResetKey((prev) => prev + 1);
+        setIdempotencyKey(generateIdempotencyKey());
+        setErrorMsg(
+          getDirectorCodeErrorMessage(
+            err,
+            "That director code is no longer valid. Try another code or continue without one."
+          )
+        );
+        return;
+      }
       setErrorMsg(
         err instanceof ApiError
           ? err.message
@@ -286,6 +371,7 @@ export default function CheckoutContent() {
                         onClick={() => {
                           setSelectedTierId(tierId);
                           setQuantity(1);
+                          setIdempotencyKey(generateIdempotencyKey());
                         }}
                         className={`w-full flex items-center justify-between rounded-xl border px-4 py-3 text-left transition-colors ${
                           isSelected
@@ -317,7 +403,10 @@ export default function CheckoutContent() {
                   <div className="inline-flex items-center gap-3 rounded-xl border border-white/15 bg-[#151515] px-3 py-1.5">
                     <button
                       type="button"
-                      onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                      onClick={() => {
+                        setQuantity((q) => Math.max(1, q - 1));
+                        setIdempotencyKey(generateIdempotencyKey());
+                      }}
                       className="text-white/70 hover:text-[#9ee04a]"
                       aria-label="Decrease quantity"
                     >
@@ -328,7 +417,10 @@ export default function CheckoutContent() {
                     </span>
                     <button
                       type="button"
-                      onClick={() => setQuantity((q) => Math.min(maxQty, q + 1))}
+                      onClick={() => {
+                        setQuantity((q) => Math.min(maxQty, q + 1));
+                        setIdempotencyKey(generateIdempotencyKey());
+                      }}
                       className="text-white/70 hover:text-[#9ee04a]"
                       aria-label="Increase quantity"
                     >
@@ -386,6 +478,17 @@ export default function CheckoutContent() {
             <div className="rounded-2xl border border-white/15 bg-[#0f0f0f] p-6 space-y-4 sticky top-24">
               <h2 className="text-lg font-extrabold tracking-tight">Order Summary</h2>
 
+              <DirectorCodeInput
+                key={`checkout-director-code-${directorCodeResetKey}`}
+                context="checkout"
+                initialCode={validatedDirectorCode?.code}
+                eventId={event.id || event._id}
+                subtotalMinor={subtotalMinor}
+                currency="NGN"
+                disabled={submitting}
+                onValidated={handleDirectorCodeValidated}
+              />
+
               {errorMsg && (
                 <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs font-mono text-rose-300">
                   {errorMsg}
@@ -430,7 +533,7 @@ export default function CheckoutContent() {
                 <div className="flex justify-between pt-1 text-sm font-extrabold">
                   <span>Total Due</span>
                   <span className="text-[#9ee04a]">
-                    {formatNairaFromMinor(fees.totalMinor)}
+                    {formatNairaFromMinor(displayedTotalMinor)}
                   </span>
                 </div>
               </div>
@@ -445,7 +548,7 @@ export default function CheckoutContent() {
                     <Loader2 className="h-4 w-4 animate-spin" />
                     <span>Initializing Checkout...</span>
                   </>
-                ) : fees.totalMinor === 0 ? (
+                ) : displayedTotalMinor === 0 ? (
                   <span>Claim Free Pass</span>
                 ) : (
                   <>

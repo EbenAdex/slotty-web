@@ -21,6 +21,7 @@ import {
   Menu,
   X,
   RefreshCw,
+  KeyRound,
 } from "lucide-react";
 import { AdminNavItem, StaffRole } from "./admin-types";
 import { useAdminConsole } from "./AdminContext";
@@ -37,6 +38,12 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
     label: "Hosts",
     href: "/admin/hosts",
     allowedRoles: ["SUPER_ADMIN", "MODERATOR"],
+  },
+  {
+    id: "director-codes",
+    label: "Director Codes",
+    href: "/admin/director-codes",
+    allowedRoles: ["SUPER_ADMIN"],
   },
   {
     id: "events",
@@ -103,6 +110,7 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
 const NAV_ICONS: Record<AdminNavItem["id"], React.ComponentType<{ className?: string }>> = {
   overview: LayoutDashboard,
   hosts: UserCheck,
+  "director-codes": KeyRound,
   events: Calendar,
   capacity: ArrowUpRight,
   users: Users,

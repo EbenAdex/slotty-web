@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/api-client";
 import { Event } from "@/types";
 
 interface UseEventsParams {
@@ -11,13 +12,10 @@ async function fetchEvents({ search, category }: UseEventsParams): Promise<Event
   if (search) params.append("search", search);
   if (category && category !== "All") params.append("category", category);
 
-  const response = await fetch(`/api/v1/events?${params.toString()}`);
-  if (!response.ok) {
-    throw new Error("Failed to load events from server.");
-  }
-
-  const result = await response.json();
-  return result.data;
+  const qs = params.toString();
+  return apiRequest<Event[]>(`/api/v1/events${qs ? `?${qs}` : ""}`, {
+    skipAuth: true,
+  });
 }
 
 export function useEvents(params: UseEventsParams) {

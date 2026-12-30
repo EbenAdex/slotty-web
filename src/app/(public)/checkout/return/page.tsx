@@ -17,6 +17,12 @@ import {
   OrderStatusDto,
   OrderReceiptDto,
 } from "@/lib/slotty-discovery";
+import {
+  extractOrderDirectorDiscount,
+  formatMinorCurrency,
+  loadOrderDirectorDiscount,
+  type DirectorOrderDiscount,
+} from "@/lib/director-codes";
 import { formatNairaFromMinor } from "@/types/api";
 
 function CheckoutReturnContent() {
@@ -26,6 +32,9 @@ function CheckoutReturnContent() {
 
   const [statusData, setStatusData] = useState<OrderStatusDto | null>(null);
   const [receipt, setReceipt] = useState<OrderReceiptDto | null>(null);
+  const [appliedDiscount, setAppliedDiscount] =
+    useState<DirectorOrderDiscount | null>(null);
+  const [currency, setCurrency] = useState("NGN");
   const [error, setError] = useState<string | null>(null);
   const [attempts, setAttempts] = useState(0);
 
@@ -45,10 +54,31 @@ function CheckoutReturnContent() {
         setStatusData(res);
         setAttempts(attempt);
 
+        const resCurrency = (res as { currency?: string } | null)?.currency;
+        if (typeof resCurrency === "string" && resCurrency) {
+          setCurrency(resCurrency);
+        }
+
+        const statusDiscount = extractOrderDirectorDiscount(res);
+        if (statusDiscount) setAppliedDiscount(statusDiscount);
+
         const upper = (res.status || "").toUpperCase();
         if (upper === "PAID" || upper === "CONFIRMED") {
           const fullReceipt = await getOrderReceipt(reference).catch(() => null);
-          if (!cancelled && fullReceipt) setReceipt(fullReceipt);
+          if (cancelled) return;
+          if (fullReceipt) {
+            setReceipt(fullReceipt);
+            const receiptCurrency = (fullReceipt as { currency?: string } | null)
+              ?.currency;
+            if (typeof receiptCurrency === "string" && receiptCurrency) {
+              setCurrency(receiptCurrency);
+            }
+          }
+          const discount =
+            extractOrderDirectorDiscount(fullReceipt) ??
+            statusDiscount ??
+            loadOrderDirectorDiscount(reference);
+          if (discount) setAppliedDiscount(discount);
           return;
         }
 
@@ -154,6 +184,29 @@ function CheckoutReturnContent() {
                 </span>
               </div>
             )}
+          </div>
+        )}
+
+        {appliedDiscount && (
+          <div className="rounded-xl border border-[#9ee04a]/30 bg-[#9ee04a]/10 p-3 text-xs text-[#d6f5ab]">
+            <div className="flex items-center justify-between font-semibold text-[#9ee04a]">
+              <span>Director code ({appliedDiscount.code})</span>
+              <span className="font-mono">
+                -{formatMinorCurrency(appliedDiscount.savingsMinor, currency)}
+              </span>
+            </div>
+            <div className="mt-1 flex items-center justify-between font-mono text-[11px] text-white/75">
+              <span>Slotty fee</span>
+              <span>
+                <span className="line-through opacity-60">
+                  {formatMinorCurrency(appliedDiscount.originalFeeMinor, currency)}
+                </span>{" "}
+                →{" "}
+                <span className="text-[#9ee04a]">
+                  {formatMinorCurrency(appliedDiscount.discountedFeeMinor, currency)}
+                </span>
+              </span>
+            </div>
           </div>
         )}
 

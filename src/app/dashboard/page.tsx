@@ -16,7 +16,14 @@ import {
   Rocket,
   Search,
 } from "lucide-react";
-import { API_BASE_URL, apiRequest, ApiError, getStoredTokens } from "@/lib/api-client";
+import {
+  
+  apiRequest,
+  apiRequestBlob,
+  ApiError,
+  formatApiError,
+} from "@/lib/api-client";
+
 import { useAuth } from "@/components/shared/AuthProvider";
 import { EventOperationsPanel } from "@/components/host/EventOperationsPanel";
 import {
@@ -164,20 +171,24 @@ export default function HostDashboardPage() {
 
   const handleDownloadAttendeesCsv = async () => {
     if (!selectedEventId) return;
-    const { accessToken } = getStoredTokens();
-    const res = await fetch(
-      `${API_BASE_URL}/api/v1/host/events/${encodeURIComponent(selectedEventId)}/attendees.csv`,
-      { headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {} }
-    );
-    if (!res.ok) return;
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `slotty-attendees-${selectedEventId}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    setErrorMsg(null);
+    try {
+      const blob = await apiRequestBlob(
+        `/api/v1/host/events/${encodeURIComponent(selectedEventId)}/attendees.csv`
+      );
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `slotty-attendees-${selectedEventId}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setErrorMsg(formatApiError(err, "Could not download attendee CSV."));
+    }
   };
+
 
   const handleSendBroadcast = async (e: React.FormEvent) => {
     e.preventDefault();

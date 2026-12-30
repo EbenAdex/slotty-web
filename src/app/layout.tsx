@@ -6,6 +6,7 @@ import { ReactQueryProvider } from "@/components/shared/ReactQueryProvider";
 import { Header } from "@/components/shared/Header";
 import { Footer } from "@/components/shared/Footer";
 import { TelemetryAndConsent } from "@/components/TelemetryAndConsent";
+import { SupportChatWidget } from "@/components/shared/SupportChatWidget";
 import "./globals.css";
 
 const appUrl = process.env.NEXT_PUBLIC_APP_URL;
@@ -51,6 +52,7 @@ export default function RootLayout({
             <main className="flex-1">{children}</main>
             <Footer />
             <TelemetryAndConsent />
+            <SupportChatWidget />
           </AuthProvider>
         </ReactQueryProvider>
       </body>
